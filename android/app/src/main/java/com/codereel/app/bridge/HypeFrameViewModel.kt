@@ -43,6 +43,7 @@ enum class MainTab(val id: String, val label: String) {
 data class AppUiState(
     val initialized: Boolean = false,
     val activeTab: MainTab = MainTab.BERANDA,
+    val tabHistory: List<MainTab> = emptyList(),
     val themeMode: HypeThemeMode = HypeThemeMode.NILA,
     val glassEnabled: Boolean = true,
     val editorOrientation: String = "portrait",
@@ -188,7 +189,42 @@ class HypeFrameViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun selectTab(tab: MainTab) {
         stopPlayback()
-        _state.update { it.copy(activeTab = tab, activeProjectJson = null) }
+        _state.update { cur ->
+            val newHistory = if (tab == cur.activeTab) {
+                cur.tabHistory
+            } else if (tab == MainTab.BERANDA) {
+                emptyList()
+            } else {
+                (cur.tabHistory.filterNot { it == tab } + cur.activeTab).takeLast(8)
+            }
+            cur.copy(activeTab = tab, tabHistory = newHistory, activeProjectJson = null)
+        }
+    }
+
+    /**
+     * Navigates back to the previous tab in history, or back to Beranda.
+     * Returns `true` if navigation was handled, or `false` if already at root Beranda.
+     */
+    fun navigateBackTab(): Boolean {
+        val cur = _state.value
+        if (cur.tabHistory.isNotEmpty()) {
+            stopPlayback()
+            val prev = cur.tabHistory.last()
+            _state.update {
+                it.copy(
+                    activeTab = prev,
+                    tabHistory = it.tabHistory.dropLast(1),
+                    activeProjectJson = null
+                )
+            }
+            return true
+        }
+        if (cur.activeTab != MainTab.BERANDA) {
+            stopPlayback()
+            _state.update { it.copy(activeTab = MainTab.BERANDA, activeProjectJson = null) }
+            return true
+        }
+        return false
     }
 
     fun setAiDrawerOpen(open: Boolean) {

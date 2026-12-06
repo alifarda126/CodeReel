@@ -1,5 +1,6 @@
 package com.codereel.app.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -61,6 +62,10 @@ private enum class SettingsSection(
 fun SettingsScreen(state: AppUiState, vm: HypeFrameViewModel) {
     val p = LocalHypePalette.current
     var activeSection by remember { mutableStateOf<SettingsSection?>(null) }
+
+    BackHandler(enabled = activeSection != null) {
+        activeSection = null
+    }
 
     val displayName = state.accountProfile?.optString("name")?.takeIf { it.isNotBlank() } ?: "Kreator CodeReel"
     val displaySub = state.accountProfile?.optString("email")?.takeIf { it.isNotBlank() } ?: "Edisi Pribadi • com.codereel.app"
@@ -339,6 +344,9 @@ private fun AiProvidersSubScreen(state: AppUiState, vm: HypeFrameViewModel) {
 
     // 9Router-style flexible custom provider state
     var selectedRouterId by remember { mutableStateOf<String?>(null) }
+    BackHandler(enabled = selectedRouterId != null) {
+        selectedRouterId = null
+    }
     var editingRouterDialog by remember { mutableStateOf<JSONObject?>(null) }
     var showCreateRouterDialog by remember { mutableStateOf(false) }
     var prefillPreset by remember { mutableStateOf<Triple<String, String, String>?>(null) }

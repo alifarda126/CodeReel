@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -676,13 +677,69 @@ fun HypeTemplateRunnerWebView(
     titleText: String,
     bgHex: String,
     accentHex: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    replaySeed: Int = 0
 ) {
+    val ctx = LocalContext.current
     val safeTitle = titleText
         .replace("\\", "\\\\")
         .replace("'", "\\'")
+        .replace("\"", "\\\"")
         .replace("<", "&lt;")
         .replace(">", "&gt;")
+
+    // Try loading authentic bundled OpenMotion scene (`assets/template/t/<id>.json` + `umum.js` + `s/<adegan>.js`)
+    val bundledHtml = remember(templateId, safeTitle, accentHex, replaySeed) {
+        runCatching {
+            val tplRaw = ctx.assets.open("template/t/$templateId.json").bufferedReader().use { it.readText() }
+            val tplObj = org.json.JSONObject(tplRaw)
+            val cfgObj = tplObj.optJSONObject("config") ?: return@runCatching null
+            val adegan = tplObj.optString("adegan")
+            if (adegan.isBlank()) return@runCatching null
+            val umumJs = ctx.assets.open("template/umum.js").bufferedReader().use { it.readText() }
+            val sceneJs = ctx.assets.open("template/s/$adegan.js").bufferedReader().use { it.readText() }
+            """
+            <!doctype html>
+            <html>
+            <head>
+            <meta name="viewport" content="width=device-width,initial-scale=1">
+            <style>
+              *{box-sizing:border-box;margin:0;padding:0;}
+              html,body{width:100%;height:100%;overflow:hidden;background:#000;}
+              canvas{display:block;width:100%;height:100%;}
+            </style>
+            </head>
+            <body>
+              <canvas id="c"></canvas>
+              <script>
+                const CONFIG = $cfgObj;
+                $umumJs
+                $sceneJs
+                P.title = "$safeTitle" || CONFIG.demoTitle || "";
+                if ("$accentHex" && "$accentHex".startsWith("#")) { P.accent = "$accentHex"; }
+                function fitCanvas(){
+                  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+                  canvas.width = Math.max(2, Math.floor(innerWidth * dpr));
+                  canvas.height = Math.max(2, Math.floor(innerHeight * dpr));
+                }
+                fitCanvas(); addEventListener('resize', fitCanvas);
+                const dur = Math.max(3, Number(CONFIG.duration) || 10);
+                const startOffset = (CONFIG.actionRange && CONFIG.actionRange.length > 0) ? Number(CONFIG.actionRange[0]) || 0 : 0;
+                const t0 = performance.now();
+                function tick(now){
+                  const elapsed = ((now - t0) / 1000) % dur;
+                  const t = (startOffset + elapsed) % dur;
+                  try { renderAt(t); } catch(e) {}
+                  requestAnimationFrame(tick);
+                }
+                requestAnimationFrame(tick);
+              </script>
+            </body>
+            </html>
+            """.trimIndent()
+        }.getOrNull()
+    }
+
     val engineKey = when {
         templateId.startsWith("pc_") -> "papercraft"
         templateId.startsWith("sc_") -> "shotcraft"
@@ -701,7 +758,7 @@ fun HypeTemplateRunnerWebView(
         else -> "kinetic"
     }
 
-    val html = """
+    val html = bundledHtml ?: """
         <!doctype html>
         <html>
         <head>
@@ -916,8 +973,33 @@ fun HypeTemplateRunnerWebView(
                 ctx.fillText(TITLE.slice(0,22), cx, cy + 4);
                 ctx.fillStyle = 'rgba(255,255,255,0.2)'; ctx.fillRect(24, h-32, w-48, 6);
                 ctx.fillStyle = ACC; ctx.fillRect(24, h-32, (w-48)*(t/6.0), 6);
+              } else if (ENGINE === 'zack3d') {
+                // Blue 3D studio sky + slow-motion impact sphere + red force shockwave ripples
+                const grd = ctx.createLinearGradient(0, 0, 0, h);
+                grd.addColorStop(0, '#0284C7'); grd.addColorStop(1, '#1E3A8A');
+                ctx.fillStyle = grd; ctx.fillRect(0, 0, w, h);
+                const hit = (t % 2.4) / 2.4;
+                for (let k=0; k<3; k++){
+                  const r = ((hit + k*0.25) % 1) * 95;
+                  ctx.strokeStyle = 'rgba(239,68,68,' + (1 - r/95) + ')';
+                  ctx.lineWidth = 3.5;
+                  ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI*2); ctx.stroke();
+                }
+                ctx.fillStyle = '#FFFFFF'; ctx.beginPath(); ctx.arc(cx, cy, 22, 0, Math.PI*2); ctx.fill();
+                ctx.fillStyle = '#FACC15'; ctx.font = '900 16px sans-serif'; ctx.textAlign = 'center';
+                ctx.fillText(TITLE.toUpperCase().slice(0,22), cx, h - 22);
+              } else if (ENGINE === 'riso') {
+                // Risograph cream paper + halftone dots + dual-ink offset geometry
+                ctx.fillStyle = '#F8F3E6'; ctx.fillRect(0, 0, w, h);
+                ctx.fillStyle = 'rgba(15,23,42,0.08)';
+                for (let gx=10; gx<w; gx+=14) for (let gy=10; gy<h; gy+=14) { ctx.beginPath(); ctx.arc(gx, gy, 1.3, 0, Math.PI*2); ctx.fill(); }
+                const s = easeOut(Math.min(1, t/1.0));
+                ctx.fillStyle = ACC + 'CC'; ctx.beginPath(); ctx.arc(cx - 28*s, cy - 6, 38*s, 0, Math.PI*2); ctx.fill();
+                ctx.fillStyle = '#1D4ED8BB'; ctx.fillRect(cx - 8, cy - 34, 62*s, 56*s);
+                ctx.fillStyle = '#0F172A'; ctx.font = '900 18px sans-serif'; ctx.textAlign = 'center';
+                ctx.fillText(TITLE.slice(0,22), cx, h - 22);
               } else {
-                // Default kinetic / riso / zack3d procedural showcase
+                // Default kinetic procedural showcase
                 const p = easeOut(Math.min(1, t/0.9));
                 ctx.fillStyle = ACC; ctx.beginPath(); ctx.roundRect(cx-64, cy-46, 128, 22, 999); ctx.fill();
                 ctx.fillStyle = '#092726'; ctx.font = '800 10px sans-serif'; ctx.textAlign = 'center';
@@ -935,19 +1017,24 @@ fun HypeTemplateRunnerWebView(
         </html>
     """.trimIndent()
 
+    val renderKey = "${templateId}_${safeTitle}_${accentHex}_${replaySeed}"
     AndroidView(
         modifier = modifier,
-        factory = { ctx ->
-            WebView(ctx).apply {
+        factory = { wCtx ->
+            WebView(wCtx).apply {
                 settings.javaScriptEnabled = true
                 settings.allowFileAccess = true
                 settings.domStorageEnabled = true
                 settings.cacheMode = WebSettings.LOAD_NO_CACHE
+                tag = renderKey
                 loadDataWithBaseURL("file:///android_asset/", html, "text/html", "utf-8", null)
             }
         },
         update = { web ->
-            web.loadDataWithBaseURL("file:///android_asset/", html, "text/html", "utf-8", null)
+            if (web.tag != renderKey) {
+                web.tag = renderKey
+                web.loadDataWithBaseURL("file:///android_asset/", html, "text/html", "utf-8", null)
+            }
         }
     )
 }

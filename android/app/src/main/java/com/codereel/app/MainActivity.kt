@@ -2,8 +2,10 @@ package com.codereel.app
 
 import android.content.Intent
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -54,6 +56,29 @@ class MainActivity : ComponentActivity() {
             HypeFrameTheme(mode = state.themeMode) {
                 val p = LocalHypePalette.current
                 val snackbarHost = remember { SnackbarHostState() }
+                var lastBackPressMs by remember { mutableLongStateOf(0L) }
+
+                // Unified Android Back Gesture / Button Stack + Double-Back to Exit at Beranda
+                BackHandler(enabled = true) {
+                    when {
+                        state.aiDrawerOpen -> vm.setAiDrawerOpen(false)
+                        state.activeProjectJson != null -> vm.closeEditor()
+                        vm.navigateBackTab() -> Unit
+                        else -> {
+                            val now = System.currentTimeMillis()
+                            if (now - lastBackPressMs < 2000L) {
+                                finish()
+                            } else {
+                                lastBackPressMs = now
+                                Toast.makeText(
+                                    this@MainActivity,
+                                    "Tekan kembali sekali lagi untuk keluar",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }
+                    }
+                }
 
                 val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
                     if (uri != null) {
