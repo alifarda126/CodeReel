@@ -1,0 +1,35 @@
+# Secrets & local environment
+.env
+.env.local
+local.properties
+keystore.properties
+android/keystore.properties
+android/keystore/
+*.jks
+*.keystore
+
+# Built release binaries (keep Git repo lightweight)
+*.apk
+*.aab
+
+# Rust build artifacts
+rust-core/target/
+backend/target/
+backend/.env
+backend/data/
+backend/*.db*
+
+# Android / Gradle build artifacts
+android/.gradle/
+android/build/
+android/app/build/
+android/app/src/main/jniLibs/*/libhypeframe_core.so
+android/app/src/main/jniLibs/*/libcodereel_ffi.so
+android/app/src/main/java/uniffi/
+*.iml
+.idea/
+
+# OS & temporary
+.DS_Store
+Thumbs.db
+*.tmp

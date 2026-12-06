@@ -1,0 +1,11 @@
+[package]
+name = "hypeframe-storage"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+chrono.workspace = true
+hypeframe-config = { path = "../hypeframe-config" }
+rusqlite.workspace = true
+serde.workspace = true

@@ -1,0 +1,38 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/hypeframe-config",
+    "crates/hypeframe-storage",
+    "crates/hypeframe-core",
+    "crates/hypeframe-net",
+    "crates/hypeframe-agent",
+    "crates/hypeframe-mcp",
+    "crates/hypeframe-ffi",
+]
+
+[workspace.package]
+version = "0.34.0"
+edition = "2021"
+license = "MIT"
+
+[workspace.dependencies]
+base64 = "0.22"
+chrono = { version = "0.4", features = ["serde"] }
+rand = "0.8"
+regex = "1.11"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream", "multipart"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.10"
+thiserror = "2.0"
+tokio = { version = "1.41", features = ["rt-multi-thread", "macros", "net", "io-util", "sync", "time"] }
+uniffi = { version = "0.28", features = ["cli"] }
+url = "2.5"
+uuid = { version = "1.11", features = ["v4", "serde"] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = "symbols"

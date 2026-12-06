@@ -1,0 +1,20 @@
+[package]
+name = "hypeframe-net"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+base64.workspace = true
+chrono.workspace = true
+hypeframe-config = { path = "../hypeframe-config" }
+hypeframe-core = { path = "../hypeframe-core" }
+hypeframe-storage = { path = "../hypeframe-storage" }
+rand.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+url.workspace = true
+uuid.workspace = true

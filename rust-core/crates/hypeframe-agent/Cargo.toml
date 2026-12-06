@@ -1,0 +1,16 @@
+[package]
+name = "hypeframe-agent"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+chrono.workspace = true
+hypeframe-config = { path = "../hypeframe-config" }
+hypeframe-core = { path = "../hypeframe-core" }
+hypeframe-net = { path = "../hypeframe-net" }
+hypeframe-storage = { path = "../hypeframe-storage" }
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+uuid.workspace = true

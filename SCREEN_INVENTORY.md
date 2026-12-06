@@ -1,0 +1,18 @@
+# Screen Inventory — CodeReel (Frosted Sage Glass UI)
+
+Complete inventory of implemented Jetpack Compose screens in `android/app/src/main/java/com/codereel/app/ui/screens/` using the **Frosted Sage-Pine Glassmorphism** design system (`HypeFrameTheme.kt` + `HypeComponents.kt`).
+
+| # | Screen / Modal | Kotlin Compose Implementation | Key Visual & Interactive Elements |
+| :- | :--- | :--- | :--- |
+| 1 | **Onboarding Tour** | `HomeScreen.kt` (`OnboardingTourDialog`) | 3-step frosted dialog, pill progress indicators, *Lewati*, *Lanjut* / *Mulai* |
+| 2 | **Floating Deep-Pine Capsule Nav** | `HypeComponents.kt` (`HypeBottomNavBar`) | Floating `#092726` capsule over `CodeReelAtmosphere`, spring-animated expanded pure-white active pill (`Beranda`, `Template`, `Ide`, `Profil`) & white circular icons |
+| 3 | **Beranda (Home)** | `HomeScreen.kt` (`HomeScreen`) | Velocity Slash logo + frosted AI & live MCP circles + Avatar, 2-line editorial greeting, `GlassSearchPill`, horizontal `RingStatBadge` action cards (`Buat video`, `Klip otomatis`, `Template`, `Tiru video`, `Impor`), Hero Frosted Project Card (white pills + waveform preview + white Play circle) + compact project pills |
+| 4 | **Buat Video Baru Sheet** | `HomeScreen.kt` (`NewProjectSheet`) | Idea input, quick chips, aspect 9:16/16:9/1:1/4:5, duration, FPS, `PineSwitch` HD toggle, style guides, direct Editor or AI launch |
+| 5 | **Template Gallery** | `TemplateScreen.kt` (`TemplateScreen`) | Frosted top bar (*Belajar prompt* modal), translucent outer showcase housing `GlassSegmentedTabs` + interactive `GlassBarChartCard` (287 templates), `GlassSearchPill`, 2-column frosted bento grid with organic motion waves |
+| 6 | **Template Preview & Remix** | `TemplateScreen.kt` (`ModalBottomSheet`) | Live `HypeTemplateRunnerWebView` (GSAP), custom title/accent/aspect, *Pakai Template ke Editor* |
+| 7 | **Ide Video (Prompt Feed)** | `PromptFeedScreen.kt` (`PromptFeedScreen`) | `GlassSegmentedTabs` (*Semua Ide* / *Punyaku* / *Tulis Baru*), `GlassSearchPill`, frosted prompt cards (*Pakai*, *Lapor*, *Hapus*), *Bagikan prompt* modal |
+| 8 | **Klip Otomatis** | `AutoClipScreen.kt` (`AutoClipScreen`) | YouTube/local URL form, viral-score `GlassBarChartCard`, `PineSwitch` caption controls, transcript search pill, proposed viral clips, *Buat Proyek Klip 9:16 ke Editor* |
+| 9 | **Video Editor** | `EditorScreen.kt` (`EditorScreen`) | Floating frosted top bar (Undo/Redo, Notes, Deep-Pine *Ekspor*), 9:16 Stage Preview (Native / GSAP Runner), frosted transport & scrubber card, translucent multi-track timeline, floating Deep-Pine bottom tool capsule, Add Text / Stock Media / Notes sheets |
+| 10 | **Export & TikTok Sheet** | `EditorScreen.kt` (Export sheet) | Quality presets + Rust size estimate, live MediaCodec H.264 MP4 render progress, *Simpan Galeri*, *Bagikan*, TikTok connect & direct publish |
+| 11 | **Asisten AI & Terminal Drawer** | `AiAssistantDrawer.kt` (`AiAssistantDrawer`) | Frosted modal sheet — Tab 1: Multi-provider AI Chat with Deep-Pine user bubbles & tool approval badges. Tab 2: Local Rust MCP `PineSwitch` (`127.0.0.1`), PRoot status, dark pine shell console |
+| 12 | **Profil & Setelan (10 Sub-Screens)** | `SettingsScreen.kt` (`SettingsScreen`) | Profile Hero Card + 3 inner frosted stat tiles (`Proyek`, `Template`, `Alat AI`), inline `Server MCP Lokal` `PineSwitch` pill row, grouped `FrostedGlassPillRow` list into 10 full sub-screens (*Akun & Cadangan*, *Asisten AI*, *Claude & MCP*, *ChatGPT & Codex*, *Media/Stok/STT*, *Izin Alat AI*, *Skill*, *Identitas Merek*, *Tampilan & Tema*, *Tentang CodeReel*) |

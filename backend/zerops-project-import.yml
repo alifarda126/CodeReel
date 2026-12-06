@@ -1,0 +1,31 @@
+#yamlPreprocessor=on
+project:
+  name: codereel-personal
+  description: "Personal CodeReel Rust Backend (Axum + PostgreSQL, no Pro billing or ads)"
+
+services:
+  # Managed PostgreSQL database (survives container redeploys)
+  - hostname: db
+    type: postgresql@16
+    mode: NON_HA
+
+  # Rust Axum personal API service
+  - hostname: api
+    type: rust@stable
+    enableSubdomainAccess: true
+    minContainers: 1
+    maxContainers: 1
+    envSecrets:
+      DATABASE_URL: ${db_connectionString}
+      JWT_SECRET: <@generateRandomString(<48>)>
+      PERSONAL_MASTER_KEY: <@generateRandomString(<32>)>
+      # Set your own public Zerops subdomain or custom domain after import:
+      PUBLIC_BASE_URL: https://api-CHANGE-ME.prg1.zerops.app
+      # Restrict login strictly to your own Google email(s), comma-separated:
+      ALLOWED_EMAILS: your-email@gmail.com
+      # Optional: fill from your own Google Cloud Console OAuth 2.0 Web Client:
+      GOOGLE_CLIENT_ID: REPLACE_WITH_YOUR_GOOGLE_CLIENT_ID
+      GOOGLE_CLIENT_SECRET: REPLACE_WITH_YOUR_GOOGLE_CLIENT_SECRET
+      # Optional: fill from TikTok for Developers if you want direct TikTok upload:
+      TIKTOK_CLIENT_KEY: REPLACE_WITH_YOUR_TIKTOK_CLIENT_KEY
+      TIKTOK_CLIENT_SECRET: REPLACE_WITH_YOUR_TIKTOK_CLIENT_SECRET

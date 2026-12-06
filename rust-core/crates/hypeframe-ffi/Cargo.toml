@@ -1,0 +1,28 @@
+[package]
+name = "hypeframe-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "codereel_ffi"
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+
+[dependencies]
+chrono.workspace = true
+hypeframe-agent = { path = "../hypeframe-agent" }
+hypeframe-config = { path = "../hypeframe-config" }
+hypeframe-core = { path = "../hypeframe-core" }
+hypeframe-mcp = { path = "../hypeframe-mcp" }
+hypeframe-net = { path = "../hypeframe-net" }
+hypeframe-storage = { path = "../hypeframe-storage" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+uniffi.workspace = true
+uuid.workspace = true

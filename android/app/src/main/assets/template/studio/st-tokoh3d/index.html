@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="id" data-composition-variables='[{"id":"judul","type":"string","label":"Judul","default":"Petualangan Dimulai"},{"id":"sub","type":"string","label":"Keterangan","default":"Dua sahabat, satu misi"},{"id":"langit","type":"color","label":"Warna langit","default":"#7fc8ff"}]'>
+<head>
+<meta charset="utf-8">
+<title>Tokoh 3D bergerak</title>
+<style>
+[data-composition-id="tokoh3d"] { position: relative; width: 1920px; height: 1080px; overflow: hidden; background: linear-gradient(180deg, var(--langit, #7fc8ff) 0%, #e8f6ff 62%, #f3e5c4 100%); font-family: 'Mona Sans', system-ui, sans-serif; }
+[data-composition-id="tokoh3d"] #kanvas3d { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
+[data-composition-id="tokoh3d"] .judul { position: absolute; left: 0; right: 0; top: 96px; text-align: center; font-size: 112px; font-weight: 800; color: #14122b; letter-spacing: -2px; }
+[data-composition-id="tokoh3d"] .sub { position: absolute; left: 0; right: 0; top: 236px; text-align: center; font-size: 46px; font-weight: 600; color: #14122b; opacity: .72; }
+</style>
+</head>
+<body>
+<!-- Tokoh: KayKit Adventurers 1.0 oleh Kay Lousberg (CC0). Komposisi asli HypeFrame. -->
+<div data-composition-id="tokoh3d" data-width="1920" data-height="1080" data-duration="8" data-fps="30">
+  <canvas id="kanvas3d" width="1920" height="1080"></canvas>
+  <div class="judul" id="judul">Petualangan Dimulai</div>
+  <div class="sub" id="sub">Dua sahabat, satu misi</div>
+  <source data-glb="ksatria" src="assets/ksatria.glb">
+  <source data-glb="penyihir" src="assets/penyihir.glb">
+</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/GLTFLoader.js"></script>
+<script>
+(function () {
+  var isian = (window.__hyperframes && window.__hyperframes.getVariables && window.__hyperframes.getVariables()) || {};
+  var akar = document.querySelector('[data-composition-id="tokoh3d"]');
+  if (isian.judul) document.getElementById('judul').textContent = isian.judul;
+  if (isian.sub) document.getElementById('sub').textContent = isian.sub;
+  if (isian.langit) akar.style.setProperty('--langit', isian.langit);
+
+  var renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('kanvas3d'), antialias: true, alpha: true, preserveDrawingBuffer: true });
+  renderer.setPixelRatio(1);
+  renderer.setSize(1920, 1080, false);
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.shadowMap.enabled = true;
+  var adegan = new THREE.Scene();
+  var kamera = new THREE.PerspectiveCamera(32, 1920 / 1080, 0.1, 100);
+  adegan.add(new THREE.HemisphereLight(0xffffff, 0x8a7a5a, 1.1));
+  var mentari = new THREE.DirectionalLight(0xffffff, 1.4);
+  mentari.position.set(4, 8, 6);
+  mentari.castShadow = true;
+  mentari.shadow.mapSize.set(1024, 1024);
+  adegan.add(mentari);
+  var tanah = new THREE.Mesh(new THREE.CircleGeometry(7, 64), new THREE.MeshStandardMaterial({ color: 0x9fd27a, roughness: 1 }));
+  tanah.rotation.x = -Math.PI / 2;
+  tanah.receiveShadow = true;
+  adegan.add(tanah);
+
+  var muat = function (n) {
+    var url = document.querySelector('source[data-glb="' + n + '"]').getAttribute('src');
+    return new Promise(function (ok, gagal) { new THREE.GLTFLoader().load(url, ok, undefined, gagal); });
+  };
+  var siapkan = function (g) {
+    g.scene.traverse(function (o) { if (o.isMesh) { o.castShadow = true; } });
+    adegan.add(g.scene);
+    return { akar: g.scene, mixer: new THREE.AnimationMixer(g.scene), klip: function (nama) { return THREE.AnimationClip.findByName(g.animations, nama); } };
+  };
+  var A = null, B = null;
+  window.__hf = window.__hf || {};
+  window.__hf.buildReady = window.__hf.buildReady || {};
+  window.__hf.buildReady.tokoh3d = Promise.all([muat('ksatria'), muat('penyihir')]).then(function (g) { A = siapkan(g[0]); B = siapkan(g[1]); });
+
+  // jadwal aksi tiap tokoh: [detik mulai, nama klip, sekali?]
+  var JADWAL_A = [[0, 'Walking_A'], [2.6, 'Cheer', true], [4.3, 'Idle'], [5.6, '1H_Melee_Attack_Chop', true], [6.7, 'Idle']];
+  var JADWAL_B = [[0, 'Idle'], [3.2, 'Spellcast_Shoot', true], [4.2, 'Idle'], [5.2, 'Cheer', true], [6.9, 'Idle']];
+  var pasang = function (k, jadwal, t) {
+    var aktif = jadwal[0];
+    for (var i = 0; i < jadwal.length; i++) if (t >= jadwal[i][0]) aktif = jadwal[i];
+    var klip = k.klip(aktif[1]);
+    k.mixer.stopAllAction();
+    if (!klip) return;
+    var aksi = k.mixer.clipAction(klip);
+    aksi.reset();
+    if (aktif[2]) { aksi.setLoop(THREE.LoopOnce, 1); aksi.clampWhenFinished = true; } else aksi.setLoop(THREE.LoopRepeat, Infinity);
+    aksi.play();
+    k.mixer.setTime(Math.max(0, t - aktif[0]));
+  };
+  var halus = function (x) { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); };
+  var gambar = function (t) {
+    var judul = document.getElementById('judul'), sub = document.getElementById('sub');
+    judul.style.opacity = halus((t - 0.4) / 0.7);
+    judul.style.transform = 'translateY(' + (1 - halus((t - 0.4) / 0.7)) * 40 + 'px)';
+    sub.style.opacity = 0.72 * halus((t - 1.0) / 0.7);
+    if (!A || !B) return;
+    // ksatria berjalan masuk dari kiri lalu berhenti, keduanya saling menghadap
+    var jalan = halus(t / 2.6);
+    A.akar.position.set(-4.4 + 3.2 * jalan, 0, 0.2);
+    A.akar.rotation.y = t < 2.6 ? Math.PI / 2 : Math.PI / 2 - 0.5 * halus((t - 2.6) / 0.6);
+    B.akar.position.set(1.5, 0, 0);
+    B.akar.rotation.y = -0.45;
+    pasang(A, JADWAL_A, t);
+    pasang(B, JADWAL_B, t);
+    // kamera mendekat pelan dan sedikit memutar
+    var k = halus(t / 8);
+    kamera.position.set(-0.8 + 1.2 * k, 2.2 - 0.3 * k, 9.4 - 2.4 * k);
+    kamera.lookAt(0.2 * k, 1.05, 0);
+    renderer.render(adegan, kamera);
+  };
+  window.__timelines = window.__timelines || {};
+  window.__timelines.tokoh3d = { seek: function (t) { gambar(t); } };
+})();
+</script>
+</body>
+</html>

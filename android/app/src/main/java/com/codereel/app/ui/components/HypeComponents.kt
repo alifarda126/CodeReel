@@ -1,0 +1,953 @@
+package com.codereel.app.ui.components
+
+import android.annotation.SuppressLint
+import android.webkit.WebSettings
+import android.webkit.WebView
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import com.codereel.app.bridge.MainTab
+import com.codereel.app.ui.theme.CodeReelRadius
+import com.codereel.app.ui.theme.LocalHypePalette
+
+enum class TileTint { KUNING, BIRU, HIJAU, KORAL, ABU }
+
+/**
+ * Signature Frosted Sage-Pine atmospheric background mesh matching the visual reference.
+ * Renders a layered deep pine base with soft diagonal silver-sage light blooms.
+ */
+@Composable
+fun CodeReelAtmosphere(
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val p = LocalHypePalette.current
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .drawBehind {
+                // Base deep sage-pine diagonal gradient
+                drawRect(
+                    brush = Brush.linearGradient(
+                        colors = listOf(p.meshTopLeft, p.meshCenter, p.meshBottom),
+                        start = Offset(0f, 0f),
+                        end = Offset(size.width * 0.45f, size.height)
+                    )
+                )
+                // Soft silver-mist spotlight sweeping across upper-mid right (preserves crisp top-bar icon contrast)
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            p.meshBloom.copy(alpha = 0.56f),
+                            p.meshBloomSoft.copy(alpha = 0.24f),
+                            Color.Transparent
+                        ),
+                        center = Offset(size.width * 0.94f, size.height * 0.28f),
+                        radius = size.width * 1.12f
+                    )
+                )
+                // Secondary atmospheric bloom near lower-left / center-bottom behind floating cards
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            p.meshBloomSoft.copy(alpha = 0.36f),
+                            Color.Transparent
+                        ),
+                        center = Offset(size.width * 0.18f, size.height * 0.78f),
+                        radius = size.width * 0.95f
+                    )
+                )
+            },
+        content = content
+    )
+}
+
+/**
+ * Primary Frosted Glass Card (matches "Step to walk", "Upper body strength", "Heart rate", "5,400 steps").
+ */
+@Composable
+fun FrostedGlassCard(
+    modifier: Modifier = Modifier,
+    shape: RoundedCornerShape = RoundedCornerShape(CodeReelRadius.card),
+    translucent: Boolean = false,
+    onClick: (() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val p = LocalHypePalette.current
+    val gradient = if (translucent) {
+        Brush.linearGradient(listOf(p.glassPillStart, p.glassPillEnd))
+    } else {
+        Brush.linearGradient(
+            colors = listOf(p.glassCardStart, p.glassCardEnd),
+            start = Offset(0f, 0f),
+            end = Offset(900f, 900f)
+        )
+    }
+    val borderColor = if (translucent) p.glassPillBorder else p.glassCardBorder
+
+    val baseMod = modifier
+        .clip(shape)
+        .background(gradient)
+        .border(1.dp, borderColor, shape)
+        .let { if (onClick != null) it.clickable(onClick = onClick) else it }
+
+    Column(modifier = baseMod, content = content)
+}
+
+/**
+ * Full-pill translucent glass row matching Reference Screen 3 ("Personal Information", "Remainder", "Sound").
+ */
+@Composable
+fun FrostedGlassPillRow(
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    content: @Composable RowScope.() -> Unit
+) {
+    val p = LocalHypePalette.current
+    val shape = RoundedCornerShape(30.dp)
+    val mod = modifier
+        .fillMaxWidth()
+        .heightIn(min = 58.dp)
+        .clip(shape)
+        .background(
+            Brush.linearGradient(
+                colors = listOf(p.glassCardStart.copy(alpha = 0.76f), p.glassPillEnd.copy(alpha = 0.56f))
+            )
+        )
+        .border(1.dp, p.glassCardBorder, shape)
+        .let { if (onClick != null) it.clickable(onClick = onClick) else it }
+        .padding(horizontal = 12.dp, vertical = 10.dp)
+
+    Row(
+        modifier = mod,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        content = content
+    )
+}
+
+/**
+ * Circular frosted icon button for top app bars and in-card floating controls.
+ */
+@Composable
+fun GlassCircleIconButton(
+    icon: ImageVector,
+    contentDescription: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: Dp = 42.dp,
+    solidWhite: Boolean = false,
+    badgeDot: Boolean = false,
+    badgeColor: Color = Color(0xFFE9574E),
+    iconTint: Color? = null
+) {
+    val p = LocalHypePalette.current
+    val bg = if (solidWhite) Color.White else p.glassCircleBg
+    val border = if (solidWhite) Color.White else p.glassCircleBorder
+    val fg = iconTint ?: if (solidWhite) p.pineDeep else p.onAtmosphere
+
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(bg)
+            .border(1.dp, border, CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(icon, contentDescription = contentDescription, tint = fg, modifier = Modifier.size(size * 0.48f))
+        if (badgeDot) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 8.dp, end = 8.dp)
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(badgeColor)
+                    .border(1.dp, Color.White, CircleShape)
+            )
+        }
+    }
+}
+
+/**
+ * Exact Reference Screen 1 Search Pill with embedded solid white search icon medallion.
+ */
+@Composable
+fun GlassSearchPill(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier
+) {
+    val p = LocalHypePalette.current
+    val shape = RoundedCornerShape(30.dp)
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(52.dp)
+            .clip(shape)
+            .background(
+                Brush.linearGradient(
+                    listOf(p.glassCardStart.copy(alpha = 0.62f), p.glassPillEnd.copy(alpha = 0.45f))
+                )
+            )
+            .border(1.dp, p.glassCardBorder, shape)
+            .padding(start = 6.dp, end = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(Color.White),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(Icons.Rounded.Search, contentDescription = "Cari", tint = p.pineDeep, modifier = Modifier.size(20.dp))
+        }
+        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            if (value.isEmpty()) {
+                Text(placeholder, color = p.pineMuted.copy(alpha = 0.85f), fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = true,
+                textStyle = TextStyle(color = p.pineInk, fontSize = 14.sp, fontWeight = FontWeight.Medium),
+                cursorBrush = SolidColor(p.pineDeep),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        if (value.isNotEmpty()) {
+            IconButton(onClick = { onValueChange("") }, modifier = Modifier.size(28.dp)) {
+                Icon(Icons.Rounded.Close, contentDescription = "Hapus", tint = p.pineMuted, modifier = Modifier.size(18.dp))
+            }
+        }
+    }
+}
+
+/**
+ * Exact Reference Screen 2 Segmented Tab Strip:
+ * Active chip = Pure White pill with dark-pine icon & label;
+ * Inactive chips = Translucent outlined glass pills with white icon & label.
+ */
+@Composable
+fun GlassSegmentedTabs(
+    items: List<Pair<String, ImageVector>>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val p = LocalHypePalette.current
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        items.forEachIndexed { idx, (label, icon) ->
+            val selected = idx == selectedIndex
+            val bg by animateColorAsState(if (selected) Color.White else p.glassCircleBg, label = "segBg")
+            val fg = if (selected) p.pineDeep else p.onAtmosphere
+            Row(
+                modifier = Modifier
+                    .height(40.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(bg)
+                    .border(1.dp, if (selected) Color.White else p.glassCircleBorder, RoundedCornerShape(999.dp))
+                    .clickable { onSelect(idx) }
+                    .padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(16.dp))
+                Text(label, fontSize = 12.5.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, color = fg)
+            }
+        }
+    }
+}
+
+/**
+ * Exact Reference Screen 1 Warm Circular Progress Ring Icon Badge.
+ */
+@Composable
+fun RingStatBadge(
+    progress: Float,
+    icon: ImageVector,
+    ringColor: Color = LocalHypePalette.current.accentWarm,
+    size: Dp = 46.dp
+) {
+    Box(modifier = Modifier.size(size), contentAlignment = Alignment.Center) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val strokeW = 4.dp.toPx()
+            val inset = strokeW / 2f
+            drawArc(
+                color = ringColor.copy(alpha = 0.22f),
+                startAngle = 0f,
+                sweepAngle = 360f,
+                useCenter = false,
+                topLeft = Offset(inset, inset),
+                size = Size(this.size.width - strokeW, this.size.height - strokeW),
+                style = Stroke(width = strokeW, cap = StrokeCap.Round)
+            )
+            drawArc(
+                color = ringColor,
+                startAngle = -90f,
+                sweepAngle = (progress.coerceIn(0.08f, 1f) * 360f),
+                useCenter = false,
+                topLeft = Offset(inset, inset),
+                size = Size(this.size.width - strokeW, this.size.height - strokeW),
+                style = Stroke(width = strokeW, cap = StrokeCap.Round)
+            )
+        }
+        Box(
+            modifier = Modifier
+                .size(size * 0.66f)
+                .clip(CircleShape)
+                .background(ringColor),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(size * 0.36f))
+        }
+    }
+}
+
+/**
+ * Exact Reference Screen 2 Frosted Vertical Pill Bar Chart ("5,400 average steps" with Wed in Deep Pine).
+ */
+@Composable
+fun GlassBarChartCard(
+    headlineValue: String,
+    headlineUnit: String,
+    badgeLabel: String,
+    bars: List<Pair<String, Float>>,
+    activeIndex: Int,
+    onSelectBar: (Int) -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    val p = LocalHypePalette.current
+    FrostedGlassCard(modifier = modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(headlineValue, fontWeight = FontWeight.Bold, fontSize = 22.sp, color = p.pineInk)
+                    Text(headlineUnit, fontSize = 12.sp, color = p.pineMuted, modifier = Modifier.padding(bottom = 3.dp))
+                }
+                Surface(
+                    color = Color.White.copy(alpha = 0.85f),
+                    shape = RoundedCornerShape(999.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(badgeLabel, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = p.pineDeep)
+                        Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null, tint = p.pineDeep, modifier = Modifier.size(15.dp))
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(126.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.Bottom
+            ) {
+                bars.forEachIndexed { idx, (label, ratio) ->
+                    val isActive = idx == activeIndex
+                    val clamped = ratio.coerceIn(0.28f, 1f)
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(clamped)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                if (isActive) {
+                                    Brush.verticalGradient(listOf(p.pineDeep, p.pineSurface))
+                                } else {
+                                    Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.72f), Color(0xFFB7C6C2).copy(alpha = 0.65f)))
+                                }
+                            )
+                            .border(
+                                1.dp,
+                                if (isActive) p.pineDeep else Color.White.copy(alpha = 0.75f),
+                                RoundedCornerShape(12.dp)
+                            )
+                            .clickable { onSelectBar(idx) }
+                            .padding(bottom = 8.dp),
+                        contentAlignment = Alignment.BottomCenter
+                    ) {
+                        Text(
+                            label,
+                            fontSize = 10.sp,
+                            fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+                            color = if (isActive) Color.White else p.pineMuted,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Exact Reference Screen 3 Deep-Pine Switch ("Sound" toggle).
+ */
+@Composable
+fun PineSwitch(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    val p = LocalHypePalette.current
+    Switch(
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        colors = SwitchDefaults.colors(
+            checkedThumbColor = Color.White,
+            checkedTrackColor = p.pineDeep,
+            checkedBorderColor = p.pineDeep,
+            uncheckedThumbColor = Color.White,
+            uncheckedTrackColor = p.pineMuted.copy(alpha = 0.35f),
+            uncheckedBorderColor = Color.White.copy(alpha = 0.6f)
+        )
+    )
+}
+
+@Composable
+fun HypeDiamondMark(size: Dp = 14.dp, color: Color = LocalHypePalette.current.accentWarm) {
+    Box(
+        modifier = Modifier
+            .size(size)
+            .rotate(45f)
+            .clip(RoundedCornerShape(3.dp))
+            .background(color)
+    )
+}
+
+@Composable
+fun HypeTileIcon(
+    icon: ImageVector,
+    tint: TileTint,
+    size: Dp = 42.dp
+) {
+    val p = LocalHypePalette.current
+    val (bg, fg) = when (tint) {
+        TileTint.KUNING -> Color.White to p.accentWarm
+        TileTint.BIRU -> Color.White to p.pineDeep
+        TileTint.HIJAU -> Color.White to p.hijau
+        TileTint.KORAL -> Color.White to p.ubinKoralFg
+        TileTint.ABU -> Color.White.copy(alpha = 0.75f) to p.pineDeep
+    }
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(bg)
+            .border(1.dp, Color.White.copy(alpha = 0.7f), CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(size * 0.48f))
+    }
+}
+
+@Composable
+fun HypePrimaryButton(
+    text: String,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    enabled: Boolean = true,
+    large: Boolean = false,
+    onClick: () -> Unit
+) {
+    val p = LocalHypePalette.current
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.heightIn(min = if (large) 54.dp else 48.dp),
+        shape = RoundedCornerShape(999.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = p.pineDeep,
+            contentColor = Color.White,
+            disabledContainerColor = p.pineMuted.copy(alpha = 0.35f),
+            disabledContentColor = Color.White.copy(alpha = 0.65f)
+        )
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(text, fontWeight = FontWeight.SemiBold, fontSize = if (large) 15.sp else 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+fun HypeSecondaryButton(
+    text: String,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    enabled: Boolean = true,
+    onClick: () -> Unit
+) {
+    val p = LocalHypePalette.current
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.heightIn(min = 48.dp),
+        shape = RoundedCornerShape(999.dp),
+        border = BorderStroke(1.dp, p.glassCardBorder),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = Color.White.copy(alpha = 0.78f),
+            contentColor = p.pineDeep
+        )
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+        }
+        Text(text, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/**
+ * Signature Floating Deep-Pine Capsule Bottom Navigation Bar matching all 3 reference screens.
+ * - Floating dark pine pill (`#092726`) suspended cleanly over the frosted canvas
+ * - Active tab expands smoothly into a pure white capsule with icon + label
+ * - Inactive tabs sit inside crisp pure white circular medallions
+ */
+@Composable
+fun HypeBottomNavBar(
+    activeTab: MainTab,
+    onSelect: (MainTab) -> Unit,
+    onOpenAiFab: () -> Unit,
+    mcpActive: Boolean
+) {
+    val p = LocalHypePalette.current
+    val navTabs = listOf(
+        Triple(MainTab.BERANDA, "Beranda", Icons.Rounded.Home),
+        Triple(MainTab.TEMPLATE, "Template", Icons.Rounded.Dashboard),
+        Triple(MainTab.IDE, "Ide", Icons.Rounded.BarChart),
+        Triple(MainTab.SETELAN, "Profil", Icons.Rounded.Person)
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 18.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(66.dp)
+                .shadow(16.dp, RoundedCornerShape(36.dp), ambientColor = Color.Black.copy(alpha = 0.35f))
+                .clip(RoundedCornerShape(36.dp))
+                .background(p.navCapsuleBg)
+                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(36.dp))
+                .padding(horizontal = 8.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            val circleSize = 50.dp
+            val expandedWidth = (maxWidth - circleSize * 3 - 24.dp).coerceIn(114.dp, 152.dp)
+
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                navTabs.forEach { (tab, label, icon) ->
+                    val selected = activeTab == tab || (activeTab == MainTab.KLIP && tab == MainTab.BERANDA)
+                    val pillWidth by animateDpAsState(
+                        targetValue = if (selected) expandedWidth else circleSize,
+                        animationSpec = tween(durationMillis = 230, easing = FastOutSlowInEasing),
+                        label = "navPillWidth_${tab.id}"
+                    )
+                    // Only reveal label once the capsule has smoothly opened wide enough — zero text clipping!
+                    val revealStart = circleSize + 42.dp
+                    val revealSpan = (expandedWidth - revealStart).coerceAtLeast(1.dp)
+                    val labelAlpha = ((pillWidth - revealStart) / revealSpan).coerceIn(0f, 1f)
+
+                    Box(
+                        modifier = Modifier
+                            .width(pillWidth)
+                            .height(circleSize)
+                            .clip(RoundedCornerShape(25.dp))
+                            .background(p.navButtonBg)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) { onSelect(tab) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier.padding(horizontal = 10.dp)
+                        ) {
+                            Icon(
+                                icon,
+                                contentDescription = label,
+                                tint = p.navButtonFg,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            if (labelAlpha > 0.02f) {
+                                Spacer(Modifier.width((6.dp * labelAlpha)))
+                                Text(
+                                    text = label,
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = p.navButtonFg,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.graphicsLayer { alpha = labelAlpha }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Isolated Hybrid Multi-Style Template & Motion Runner.
+ * Renders authentic procedural previews for all adapted skills:
+ * Papercraft (`pc_`), Shotcraft (`sc_`), Bedah Video (`rea_`), Kurzgesagt (`kz_`),
+ * Dan Koe (`dk_`), Growth Graph (`gr_`), Map Route (`mr_`), 3D Breakdown (`bd_`),
+ * Storytime Toon (`st_`), Stick-Figure (`sf_`), Zack 3D (`zf_`), Low-Poly/Voxel (`lp_`/`mc_`),
+ * Manim Math (`mn_`), Riso Print (`rs_`), plus bundled OpenMotion/GSAP templates.
+ */
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+fun HypeTemplateRunnerWebView(
+    templateId: String,
+    titleText: String,
+    bgHex: String,
+    accentHex: String,
+    modifier: Modifier = Modifier
+) {
+    val safeTitle = titleText
+        .replace("\\", "\\\\")
+        .replace("'", "\\'")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+    val engineKey = when {
+        templateId.startsWith("pc_") -> "papercraft"
+        templateId.startsWith("sc_") -> "shotcraft"
+        templateId.startsWith("rea_") -> "reavideo"
+        templateId.startsWith("kz_") -> "kurzgesagt"
+        templateId.startsWith("dk_") -> "dankoe"
+        templateId.startsWith("gr_") -> "graph"
+        templateId.startsWith("mr_") -> "maproute"
+        templateId.startsWith("bd_") -> "breakdown"
+        templateId.startsWith("st_") -> "storytime"
+        templateId.startsWith("sf_") -> "stick"
+        templateId.startsWith("zf_") -> "zack3d"
+        templateId.startsWith("lp_") || templateId.startsWith("mc_") -> "voxel"
+        templateId.startsWith("mn_") -> "manim"
+        templateId.startsWith("rs_") -> "riso"
+        else -> "kinetic"
+    }
+
+    val html = """
+        <!doctype html>
+        <html>
+        <head>
+        <meta name="viewport" content="width=device-width,initial-scale=1">
+        <script src="file:///android_asset/vendor/gsap.min.js"></script>
+        <style>
+          *{box-sizing:border-box;margin:0;padding:0;}
+          html,body{width:100%;height:100%;overflow:hidden;background:${bgHex};font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;}
+          canvas{display:block;width:100%;height:100%;}
+        </style>
+        </head>
+        <body>
+          <canvas id="c"></canvas>
+          <script>
+            const ENGINE = '${engineKey}';
+            const TITLE = '${safeTitle}';
+            const BG = '${bgHex}';
+            const ACC = '${accentHex}';
+            const TPL = '${templateId}';
+            const c = document.getElementById('c');
+            const ctx = c.getContext('2d');
+            function resize(){
+              const dpr = Math.min(window.devicePixelRatio || 1, 2);
+              c.width = Math.max(1, Math.floor(innerWidth * dpr));
+              c.height = Math.max(1, Math.floor(innerHeight * dpr));
+              ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            }
+            resize(); addEventListener('resize', resize);
+            const t0 = performance.now();
+            function easeOut(x){ return 1 - Math.pow(1 - Math.max(0, Math.min(1, x)), 3); }
+            function draw(now){
+              const t = ((now - t0) / 1000) % 6.0;
+              const w = innerWidth, h = innerHeight, cx = w/2, cy = h/2;
+              ctx.clearRect(0,0,w,h);
+              ctx.fillStyle = BG; ctx.fillRect(0,0,w,h);
+
+              if (ENGINE === 'papercraft') {
+                // Layered matte cardstock pop-up folds with soft cast shadows & cut edges
+                ctx.fillStyle = '#EAE0CE';
+                for (let y=0; y<h; y+=14) { ctx.fillRect(0,y,w,1); }
+                const fold = easeOut(Math.min(1, t/1.1));
+                ctx.save();
+                ctx.translate(cx, cy + 20);
+                // Cast shadow
+                ctx.fillStyle = 'rgba(42,30,18,0.18)';
+                ctx.beginPath(); ctx.ellipse(0, 38, 92*fold, 16*fold, 0, 0, Math.PI*2); ctx.fill();
+                // Back folded mountain cardstock
+                ctx.fillStyle = '#2B6F6C';
+                ctx.beginPath();
+                ctx.moveTo(-84, 30); ctx.lineTo(-28, 30 - 78*fold); ctx.lineTo(36, 30); ctx.closePath(); ctx.fill();
+                ctx.strokeStyle = 'rgba(255,255,255,0.65)'; ctx.lineWidth = 1.5; ctx.stroke();
+                // Front hinged pop-up card
+                const ch = 64 * fold;
+                ctx.fillStyle = '#FFFDF7';
+                ctx.strokeStyle = '#3B2F2F'; ctx.lineWidth = 1.4;
+                ctx.fillRect(-72, 22 - ch, 144, ch); ctx.strokeRect(-72, 22 - ch, 144, ch);
+                // Accent terracotta tab
+                ctx.fillStyle = ACC;
+                ctx.fillRect(-58, 22 - ch + 10, 44, 12);
+                ctx.fillStyle = '#1E1B18'; ctx.font = '800 16px sans-serif'; ctx.textAlign = 'center';
+                ctx.fillText(TITLE.slice(0,22), 0, 22 - ch/2 + 12);
+                ctx.restore();
+              } else if (ENGINE === 'shotcraft') {
+                // Ink Press / Bento / Spotlight kinetic cards synced to 120 BPM
+                const beat = (t * 2) % 1;
+                const g = ctx.createRadialGradient(cx, cy*0.6, 8, cx, cy, Math.max(w,h)*0.7);
+                g.addColorStop(0, ACC + '33'); g.addColorStop(1, 'transparent');
+                ctx.fillStyle = g; ctx.fillRect(0,0,w,h);
+                const cards = 3;
+                for (let i=0; i<cards; i++){
+                  const p = easeOut((t - i*0.28)/0.65);
+                  const cw = Math.min(220, w*0.74), ch = 36;
+                  const y = cy - 52 + i*44 + (1-p)*26;
+                  ctx.globalAlpha = p;
+                  ctx.fillStyle = i===0 ? ACC : 'rgba(255,255,255,0.12)';
+                  ctx.beginPath(); ctx.roundRect(cx - cw/2, y, cw, ch, 10); ctx.fill();
+                  ctx.fillStyle = i===0 ? '#092726' : '#FFFFFF';
+                  ctx.font = i===0 ? '800 14px sans-serif' : '600 12px sans-serif';
+                  ctx.textAlign = 'center';
+                  ctx.fillText(i===0 ? TITLE.slice(0,22) : (i===1 ? 'SHOTCRAFT • 120 BPM SYNC' : 'SPRING KINETIC MOTION'), cx, y + 23);
+                }
+                ctx.globalAlpha = 1;
+                ctx.fillStyle = ACC; ctx.beginPath(); ctx.arc(w-20, 20, 4 + (1-beat)*3, 0, Math.PI*2); ctx.fill();
+              } else if (ENGINE === 'kurzgesagt') {
+                // Flat-vector glowing crescent planet + twinkling stars + pill tag
+                for (let i=0;i<24;i++){
+                  const sx = ((i*73)%100)/100*w, sy = ((i*41)%100)/100*h;
+                  ctx.fillStyle = 'rgba(255,255,255,' + (0.25 + 0.6*Math.abs(Math.sin(t*2+i))) + ')';
+                  ctx.beginPath(); ctx.arc(sx, sy, (i%3===0)?2.2:1.2, 0, Math.PI*2); ctx.fill();
+                }
+                const r = Math.min(w,h)*0.22;
+                const glow = ctx.createRadialGradient(cx, cy-8, r*0.8, cx, cy-8, r*1.7);
+                glow.addColorStop(0, ACC + '66'); glow.addColorStop(1, 'transparent');
+                ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(cx, cy-8, r*1.7, 0, Math.PI*2); ctx.fill();
+                ctx.fillStyle = ACC; ctx.beginPath(); ctx.arc(cx, cy-8, r, 0, Math.PI*2); ctx.fill();
+                ctx.fillStyle = 'rgba(12,10,36,0.45)'; ctx.beginPath(); ctx.arc(cx+r*0.28, cy-6, r*0.92, 0, Math.PI*2); ctx.fill();
+                ctx.fillStyle = '#FACC15'; ctx.beginPath(); ctx.roundRect(cx-68, h-46, 136, 26, 999); ctx.fill();
+                ctx.fillStyle = '#13103A'; ctx.font = '800 12px sans-serif'; ctx.textAlign = 'center';
+                ctx.fillText(TITLE.slice(0,18), cx, h-29);
+              } else if (ENGINE === 'dankoe') {
+                // Minimal B&W branching hairline tree + moving white dot + lowercase text
+                ctx.strokeStyle = 'rgba(255,255,255,0.82)'; ctx.lineWidth = 1.4;
+                const p = easeOut(t / 2.2);
+                const sy = h - 36, midY = cy + 8;
+                ctx.beginPath(); ctx.moveTo(cx, sy); ctx.lineTo(cx, sy - (sy - midY)*p); ctx.stroke();
+                if (p > 0.5) {
+                  const b = easeOut((p-0.5)*2);
+                  ctx.beginPath(); ctx.moveTo(cx, midY); ctx.lineTo(cx - 52*b, midY - 46*b);
+                  ctx.moveTo(cx, midY); ctx.lineTo(cx + 52*b, midY - 46*b); ctx.stroke();
+                  ctx.fillStyle = '#FFFFFF';
+                  ctx.beginPath(); ctx.arc(cx - 52*b, midY - 46*b, 3.5, 0, Math.PI*2);
+                  ctx.arc(cx + 52*b, midY - 46*b, 3.5, 0, Math.PI*2); ctx.fill();
+                }
+                ctx.fillStyle = '#FFFFFF'; ctx.beginPath(); ctx.arc(cx, sy - (sy - midY)*p, 4.5, 0, Math.PI*2); ctx.fill();
+                ctx.font = '400 14px sans-serif'; ctx.textAlign = 'center';
+                ctx.fillText(TITLE.toLowerCase().slice(0,26), cx, 32);
+              } else if (ENGINE === 'graph') {
+                // Smooth drawing line graph + live counting big stat
+                const p = easeOut(Math.min(1, t / 2.4));
+                const num = Math.floor(p * 100);
+                ctx.fillStyle = ACC; ctx.font = '800 34px sans-serif'; ctx.textAlign = 'left';
+                ctx.fillText(num + 'K', 22, 48);
+                ctx.font = '600 11px sans-serif'; ctx.fillStyle = '#64748B';
+                ctx.fillText(TITLE.slice(0,24), 22, 66);
+                ctx.strokeStyle = ACC; ctx.lineWidth = 3.2; ctx.lineCap = 'round';
+                ctx.beginPath();
+                const steps = Math.max(2, Math.floor(p * 40));
+                for (let i=0;i<=steps;i++){
+                  const f = i/40;
+                  const x = 22 + f*(w-44);
+                  const y = (h-26) - Math.pow(f, 1.8)*(h-98) - Math.sin(f*8)*5;
+                  if (i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+                }
+                ctx.stroke();
+              } else if (ENGINE === 'maproute') {
+                // White city map blocks + drawing colored route + red pin drop
+                ctx.fillStyle = '#E2E8F0';
+                for (let gx=16; gx<w-16; gx+=38) for (let gy=18; gy<h-18; gy+=30) { ctx.fillRect(gx, gy, 24, 18); }
+                const p = easeOut(Math.min(1, t/2.0));
+                ctx.strokeStyle = ACC; ctx.lineWidth = 4; ctx.lineCap = 'round';
+                ctx.beginPath(); ctx.moveTo(30, h-28);
+                ctx.lineTo(30 + (cx-30)*Math.min(1,p*2), h-28);
+                if (p > 0.5) ctx.lineTo(cx + (w-42-cx)*((p-0.5)*2), h-28 - (h-68)*((p-0.5)*2));
+                ctx.stroke();
+                const pinY = 40 - Math.abs(Math.sin(t*4))*6;
+                ctx.fillStyle = ACC; ctx.beginPath(); ctx.arc(w-42, pinY, 9, 0, Math.PI*2); ctx.fill();
+                ctx.fillStyle = '#0F172A'; ctx.beginPath(); ctx.roundRect(14, 14, 130, 26, 8); ctx.fill();
+                ctx.fillStyle = '#FFFFFF'; ctx.font = '700 11px sans-serif'; ctx.fillText('ETA 4 min • ' + TITLE.slice(0,10), 22, 31);
+              } else if (ENGINE === 'breakdown') {
+                // 3D Exploded device layers with leader lines
+                const sep = easeOut(Math.min(1, t/1.5)) * 22;
+                const names = ['GLASS', 'OLED', 'FRAME', 'CHIP'];
+                for (let i=0;i<4;i++){
+                  const ly = cy - 42 + i*(14 + sep*0.65);
+                  ctx.fillStyle = i===0 ? 'rgba(56,189,248,0.28)' : (i===3 ? ACC : 'rgba(255,255,255,0.16)');
+                  ctx.strokeStyle = ACC; ctx.lineWidth = 1.2;
+                  ctx.beginPath(); ctx.moveTo(cx, ly-14); ctx.lineTo(cx+54, ly); ctx.lineTo(cx, ly+14); ctx.lineTo(cx-54, ly); ctx.closePath();
+                  ctx.fill(); ctx.stroke();
+                  ctx.fillStyle = '#E2E8F0'; ctx.font = '700 9px monospace'; ctx.textAlign = 'left';
+                  ctx.fillText('— ' + names[i], cx + 58, ly + 3);
+                }
+              } else if (ENGINE === 'manim') {
+                // Manim dark grid + animated sine wave + crisp formula
+                ctx.strokeStyle = 'rgba(96,165,250,0.15)'; ctx.lineWidth = 1;
+                for (let x=0;x<w;x+=24){ ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,h); ctx.stroke(); }
+                for (let y=0;y<h;y+=24){ ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(w,y); ctx.stroke(); }
+                ctx.strokeStyle = ACC; ctx.lineWidth = 2.6;
+                ctx.beginPath();
+                const lim = Math.min(1, t/2.2);
+                for (let i=0;i<=60*lim;i++){
+                  const x = 18 + (i/60)*(w-36);
+                  const y = cy + Math.sin(i*0.22 + t*2)*26;
+                  if (i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+                }
+                ctx.stroke();
+                ctx.fillStyle = '#FACC15'; ctx.font = '700 14px monospace'; ctx.textAlign = 'center';
+                ctx.fillText('f(t) = sin(ωt) • ' + TITLE.slice(0,14), cx, 32);
+              } else if (ENGINE === 'storytime' || ENGINE === 'stick') {
+                // Thick-outline cel-shaded cartoon head + blinking eyes + comic caption
+                ctx.fillStyle = '#FFFFFF'; ctx.strokeStyle = '#0F172A'; ctx.lineWidth = 4;
+                const bob = Math.sin(t*5)*3;
+                ctx.beginPath(); ctx.arc(cx, cy - 10 + bob, 32, 0, Math.PI*2); ctx.fill(); ctx.stroke();
+                if (ENGINE === 'storytime') {
+                  // Yellow knit beanie accent
+                  ctx.fillStyle = ACC;
+                  ctx.beginPath(); ctx.arc(cx, cy - 22 + bob, 28, Math.PI, 0); ctx.closePath(); ctx.fill(); ctx.stroke();
+                }
+                const blink = (t % 3.2) > 3.05;
+                ctx.fillStyle = '#0F172A';
+                if (blink) { ctx.fillRect(cx-14, cy-10+bob, 8, 2); ctx.fillRect(cx+6, cy-10+bob, 8, 2); }
+                else { ctx.beginPath(); ctx.arc(cx-10, cy-10+bob, 3.8, 0, Math.PI*2); ctx.arc(cx+10, cy-10+bob, 3.8, 0, Math.PI*2); ctx.fill(); }
+                ctx.fillStyle = '#0F172A'; ctx.font = '900 15px sans-serif'; ctx.textAlign = 'center';
+                ctx.strokeStyle = '#000'; ctx.lineWidth = 4; ctx.strokeText(TITLE.slice(0,22), cx, h-20);
+                ctx.fillStyle = '#FFFFFF'; ctx.fillText(TITLE.slice(0,22), cx, h-20);
+              } else if (ENGINE === 'voxel') {
+                // Dropping voxel blocks with bounce
+                const cols = ['#4ADE80','#22C55E','#A16207','#FACC15','#38BDF8'];
+                for (let i=0;i<5;i++){
+                  const p = easeOut((t - i*0.18)/0.55);
+                  const bx = cx - 72 + i*30, by = cy + 12 - (1-p)*70;
+                  ctx.fillStyle = cols[i]; ctx.fillRect(bx, by, 24, 24);
+                  ctx.strokeStyle = '#000'; ctx.lineWidth = 2; ctx.strokeRect(bx, by, 24, 24);
+                }
+                ctx.fillStyle = ACC; ctx.font = '800 15px monospace'; ctx.textAlign = 'center';
+                ctx.fillText(TITLE.toUpperCase().slice(0,20), cx, h-22);
+              } else if (ENGINE === 'reavideo') {
+                // Shot-by-Shot VIDEO.md HUD overlay
+                ctx.strokeStyle = ACC; ctx.lineWidth = 1.5; ctx.strokeRect(14, 14, w-28, h-28);
+                ctx.fillStyle = ACC; ctx.font = '700 10px monospace'; ctx.textAlign = 'left';
+                ctx.fillText('VIDEO.md • SHOT #0' + (1 + (Math.floor(t)%4)) + ' [CODE_MOTION]', 24, 34);
+                ctx.fillStyle = '#FFFFFF'; ctx.font = '800 17px sans-serif'; ctx.textAlign = 'center';
+                ctx.fillText(TITLE.slice(0,22), cx, cy + 4);
+                ctx.fillStyle = 'rgba(255,255,255,0.2)'; ctx.fillRect(24, h-32, w-48, 6);
+                ctx.fillStyle = ACC; ctx.fillRect(24, h-32, (w-48)*(t/6.0), 6);
+              } else {
+                // Default kinetic / riso / zack3d procedural showcase
+                const p = easeOut(Math.min(1, t/0.9));
+                ctx.fillStyle = ACC; ctx.beginPath(); ctx.roundRect(cx-64, cy-46, 128, 22, 999); ctx.fill();
+                ctx.fillStyle = '#092726'; ctx.font = '800 10px sans-serif'; ctx.textAlign = 'center';
+                ctx.fillText(TPL.toUpperCase().slice(0,18), cx, cy-31);
+                ctx.fillStyle = (BG.toUpperCase()==='#F8F3E6'||BG.toUpperCase()==='#FFFFFF') ? '#092726' : '#FFFFFF';
+                ctx.font = '800 20px sans-serif';
+                ctx.fillText(TITLE.slice(0,22), cx, cy + 8 + (1-p)*14);
+                ctx.fillStyle = ACC; ctx.fillRect(cx - 50*p, cy + 22, 100*p, 4);
+              }
+              requestAnimationFrame(draw);
+            }
+            requestAnimationFrame(draw);
+          </script>
+        </body>
+        </html>
+    """.trimIndent()
+
+    AndroidView(
+        modifier = modifier,
+        factory = { ctx ->
+            WebView(ctx).apply {
+                settings.javaScriptEnabled = true
+                settings.allowFileAccess = true
+                settings.domStorageEnabled = true
+                settings.cacheMode = WebSettings.LOAD_NO_CACHE
+                loadDataWithBaseURL("file:///android_asset/", html, "text/html", "utf-8", null)
+            }
+        },
+        update = { web ->
+            web.loadDataWithBaseURL("file:///android_asset/", html, "text/html", "utf-8", null)
+        }
+    )
+}

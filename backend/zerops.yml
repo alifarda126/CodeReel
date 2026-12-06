@@ -1,0 +1,31 @@
+zerops:
+  - setup: api
+    build:
+      base: rust@stable
+      os: ubuntu
+      envVariables:
+        CARGO_HOME: ./.cargo
+      buildCommands:
+        - cargo build --release
+      deployFiles:
+        - ./target/release/codereel-backend
+      cache:
+        - .cargo/registry
+        - target
+    deploy:
+      readinessCheck:
+        httpGet:
+          port: 8080
+          path: /health
+    run:
+      base: rust@stable
+      os: ubuntu
+      ports:
+        - port: 8080
+          httpSupport: true
+      envVariables:
+        HOST: "0.0.0.0"
+        PORT: "8080"
+        RUST_LOG: "info"
+        AUTH_REDIRECT_URI: "codereel://masuk"
+      start: ./target/release/codereel-backend
