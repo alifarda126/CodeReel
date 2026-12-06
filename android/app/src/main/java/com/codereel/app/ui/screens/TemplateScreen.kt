@@ -1,6 +1,9 @@
 package com.codereel.app.ui.screens
 
+import android.graphics.BitmapFactory
+import android.util.LruCache
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -23,9 +26,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -35,7 +42,11 @@ import com.codereel.app.bridge.HypeFrameViewModel
 import com.codereel.app.bridge.MainTab
 import com.codereel.app.ui.components.*
 import com.codereel.app.ui.theme.LocalHypePalette
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
+
+private val SampulThumbnailCache = LruCache<String, ImageBitmap>(100)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -243,6 +254,7 @@ fun TemplateScreen(state: AppUiState, vm: HypeFrameViewModel) {
         var customTitle by remember(id) { mutableStateOf(defaultTitle) }
         var customAccent by remember(id) { mutableStateOf(defaultAcc) }
         var aspect by remember(id) { mutableStateOf("9:16") }
+        var isPreviewPlaying by remember(id) { mutableStateOf(true) }
         var replaySeed by remember(id) { mutableIntStateOf(0) }
 
         ModalBottomSheet(
@@ -265,16 +277,28 @@ fun TemplateScreen(state: AppUiState, vm: HypeFrameViewModel) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("Pratinjau Live & Remix", style = MaterialTheme.typography.titleLarge, color = p.pineInk)
-                    TextButton(onClick = { replaySeed++ }) {
-                        Icon(Icons.Rounded.Replay, contentDescription = null, tint = p.pineDeep, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Ulangi", color = p.pineDeep, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        TextButton(onClick = { isPreviewPlaying = !isPreviewPlaying }) {
+                            Icon(
+                                if (isPreviewPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                contentDescription = null,
+                                tint = p.pineDeep,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(3.dp))
+                            Text(if (isPreviewPlaying) "Jeda" else "Putar", color = p.pineDeep, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
+                        TextButton(onClick = { isPreviewPlaying = true; replaySeed++ }) {
+                            Icon(Icons.Rounded.Replay, contentDescription = null, tint = p.pineDeep, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(3.dp))
+                            Text("Ulangi", color = p.pineDeep, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
                     }
                 }
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(225.dp)
+                        .height(230.dp)
                         .clip(RoundedCornerShape(22.dp))
                         .border(1.5.dp, Color.White.copy(alpha = 0.75f), RoundedCornerShape(22.dp))
                 ) {
@@ -283,18 +307,19 @@ fun TemplateScreen(state: AppUiState, vm: HypeFrameViewModel) {
                         titleText = customTitle,
                         bgHex = bgHex,
                         accentHex = customAccent,
+                        isPlaying = isPreviewPlaying,
                         replaySeed = replaySeed,
                         modifier = Modifier.fillMaxSize()
                     )
                     Surface(
-                        color = Color.Black.copy(alpha = 0.55f),
+                        color = Color.Black.copy(alpha = 0.58f),
                         shape = RoundedCornerShape(999.dp),
                         modifier = Modifier
                             .align(Alignment.TopStart)
                             .padding(10.dp)
                     ) {
                         Text(
-                            "LIVE PREVIEW • ${tpl.optDouble("detik", 6.0).toInt()} dtk",
+                            "${if (isPreviewPlaying) "● LIVE" else "⏸ JEDA"} • ${tpl.optDouble("detik", 6.0).toInt()} dtk",
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White,
@@ -405,6 +430,24 @@ private fun TemplateVisualThumbnail(
     accCol: Color,
     secs: Int
 ) {
+    val ctx = LocalContext.current
+    // Load authentic bundled .webp cover screenshot from `assets/template/sampul/<id>.webp` (all 287 bundled templates!)
+    val realCover by produceState<ImageBitmap?>(initialValue = SampulThumbnailCache.get(templateId), key1 = templateId) {
+        if (value == null) {
+            val loaded = withContext(Dispatchers.IO) {
+                runCatching {
+                    ctx.assets.open("template/sampul/$templateId.webp").use { stream ->
+                        BitmapFactory.decodeStream(stream)?.asImageBitmap()
+                    }
+                }.getOrNull()
+            }
+            if (loaded != null) {
+                SampulThumbnailCache.put(templateId, loaded)
+                value = loaded
+            }
+        }
+    }
+
     val isLightBg = (bgCol.red * 0.299f + bgCol.green * 0.587f + bgCol.blue * 0.114f) > 0.65f
     val fgCol = if (isLightBg) Color(0xFF0E1D1C) else Color.White
     val seed = kotlin.math.abs(templateId.hashCode())
@@ -429,7 +472,15 @@ private fun TemplateVisualThumbnail(
             )
             .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(16.dp))
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
+        if (realCover != null) {
+            Image(
+                bitmap = realCover!!,
+                contentDescription = headline,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
             val cx = w / 2f
@@ -601,9 +652,10 @@ private fun TemplateVisualThumbnail(
                 }
             }
         }
+        }
 
-        // Crisp kinetic headline preview inside poster (except visual-only scenes where text clutters)
-        if (!templateId.startsWith("kz_") && !templateId.startsWith("bd_") && !templateId.startsWith("st_") && !templateId.startsWith("sf_")) {
+        // Crisp kinetic headline preview inside poster (only for custom Skill Pack cards without real .webp cover)
+        if (realCover == null && !templateId.startsWith("kz_") && !templateId.startsWith("bd_") && !templateId.startsWith("st_") && !templateId.startsWith("sf_")) {
             Text(
                 text = headline.take(18),
                 color = fgCol.copy(alpha = 0.92f),

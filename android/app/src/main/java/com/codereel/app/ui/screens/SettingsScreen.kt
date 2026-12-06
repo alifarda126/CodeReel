@@ -24,7 +24,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -48,8 +50,8 @@ private enum class SettingsSection(
 ) {
     AKUN("Akun & Cadangan", "Masuk Google PKCE & cadangan cloud", Icons.Rounded.Person, 0),
     ASISTEN("Asisten AI & 9Router", "Provider fleksibel, multi-key rotasi & model", Icons.Rounded.AutoAwesome, 0),
-    CLAUDE("Claude & MCP Lokal", "Server MCP Rust 127.0.0.1 & Keep-Alive", Icons.Rounded.Code, 0),
-    CHATGPT("ChatGPT & Codex", "Integrasi MCP Developer & Codex CLI", Icons.AutoMirrored.Rounded.Chat, 0),
+    CLAUDE("Server MCP Universal", "Streamable HTTP/SSE + Wi-Fi LAN • 1-Tap Copy", Icons.Rounded.Hub, 0),
+    CHATGPT("ChatGPT, Antigravity & CLI", "Konek praktis ke Claude Code, Cursor, Codex, n8n", Icons.AutoMirrored.Rounded.Chat, 0),
     MEDIA("Audio Studio & Media AI", "VO Google AI Studio, Flow/Lyria Music & ElevenLabs", Icons.Rounded.GraphicEq, 0),
     IZIN("Izin Alat AI", "Kontrol otomatis/konfirmasi untuk 76 alat", Icons.Rounded.Lock, 1),
     SKILL("Skill Prompt", "Panduan produksi bawaan & skill kustom", Icons.Rounded.Bolt, 1),
@@ -1026,22 +1028,155 @@ private fun AiProvidersSubScreen(state: AppUiState, vm: HypeFrameViewModel) {
 @Composable
 private fun ClaudeMcpSubScreen(state: AppUiState, vm: HypeFrameViewModel) {
     val p = LocalHypePalette.current
+    val clipboard = LocalClipboardManager.current
     val mcp = state.mcpStatus
-    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        FrostedGlassCard(modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Server MCP Lokal Rust + Foreground Service", fontWeight = FontWeight.Bold, color = p.pineInk)
-                Text(
-                    "Aktifkan server MCP TCP 127.0.0.1 ber-token dan KeepAliveForegroundService agar Claude Code, Codex, atau Gemini CLI tetap terhubung saat berpindah aplikasi.",
-                    fontSize = 13.sp,
-                    color = p.pineMuted
-                )
-                HypePrimaryButton(
-                    text = if (mcp.running) "Hentikan Server MCP (:${mcp.port})" else "Mulai Server MCP Lokal Rust",
-                    icon = if (mcp.running) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
-                    modifier = Modifier.fillMaxWidth()
-                ) { vm.toggleLocalMcpServer(!mcp.running) }
-                Text("Remote MCP Device ID: ${state.settingsJson.optString("device_id")}", fontSize = 11.5.sp, color = p.pineMuted)
+    val displayHost = if (state.mcpAllowLan && state.deviceLanIp != "127.0.0.1") state.deviceLanIp else "127.0.0.1"
+    val port = if (mcp.port.toInt() > 0) mcp.port.toInt() else 8765
+    val mcpUrl = "http://$displayHost:$port/mcp"
+    val mcpUrlWithToken = "$mcpUrl?token=${mcp.token}"
+    val sseUrlWithToken = "http://$displayHost:$port/sse?token=${mcp.token}"
+
+    val universalJsonConfig = """
+        {
+          "mcpServers": {
+            "codereel": {
+              "url": "$mcpUrl",
+              "headers": {
+                "Authorization": "Bearer ${mcp.token}"
+              }
+            }
+          }
+        }
+    """.trimIndent()
+
+    val claudeCliCmd = """claude mcp add --transport http codereel "$mcpUrl" --header "Authorization: Bearer ${mcp.token}""""
+    val adbCmd = "adb forward tcp:$port tcp:$port"
+
+    LazyColumn(
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 108.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            FrostedGlassCard(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(26.dp)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Server MCP Universal (HTTP + SSE)", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = p.pineInk)
+                            Text("Konek praktis ke Antigravity, Claude, Cursor, Codex, n8n, & Termux", fontSize = 11.5.sp, color = p.pineMuted)
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (mcp.running) p.hijau.copy(alpha = 0.18f) else p.pineMuted.copy(alpha = 0.18f)
+                        ) {
+                            Text(
+                                if (mcp.running) "● AKTIF" else "MATI",
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (mcp.running) p.hijau else p.pineMuted,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+
+                    // Wi-Fi LAN Mode Toggle
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(Color.White.copy(alpha = 0.65f))
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Mode Wi-Fi LAN (Tanpa Kabel USB)", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = p.pineInk)
+                            Text(
+                                if (state.mcpAllowLan) "Bisa diakses laptop di Wi-Fi sama ($displayHost:$port)"
+                                else "Hanya lokal HP (127.0.0.1:$port) / via ADB USB",
+                                fontSize = 11.sp,
+                                color = p.pineMuted
+                            )
+                        }
+                        PineSwitch(
+                            checked = state.mcpAllowLan,
+                            onCheckedChange = { vm.setMcpAllowLan(it) }
+                        )
+                    }
+
+                    HypePrimaryButton(
+                        text = if (mcp.running) "Hentikan Server MCP (:$port)" else "Mulai Server MCP Universal (:$port)",
+                        icon = if (mcp.running) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { vm.toggleLocalMcpServer(!mcp.running, state.mcpAllowLan) }
+                }
+            }
+        }
+
+        if (mcp.running) {
+            item {
+                FrostedGlassCard(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(26.dp)) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("1-Tap Salin Konfigurasi MCP", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = p.pineInk)
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = p.pineDeep.copy(alpha = 0.08f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("Endpoint HTTP: $mcpUrl", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = p.pineDeep)
+                                Text("Endpoint SSE : http://$displayHost:$port/sse", fontSize = 11.sp, color = p.pineMuted)
+                                Text("Health Check : http://$displayHost:$port/health", fontSize = 11.sp, color = p.pineMuted)
+                                Text("Bearer Token : ${mcp.token.take(12)}••••••••", fontSize = 11.sp, color = p.pineMuted)
+                            }
+                        }
+
+                        HypePrimaryButton(
+                            text = "Salin URL MCP (+ Token) — ChatGPT / n8n",
+                            icon = Icons.Rounded.ContentCopy,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            clipboard.setText(AnnotatedString(mcpUrlWithToken))
+                            vm.showInfoBanner("URL MCP (+ token) disalin! Tinggal paste ke client MCP mana saja.")
+                        }
+
+                        HypeSecondaryButton(
+                            text = "Salin JSON (Antigravity / Cursor / Claude)",
+                            icon = Icons.Rounded.Code,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            clipboard.setText(AnnotatedString(universalJsonConfig))
+                            vm.showInfoBanner("Konfigurasi mcpServers JSON disalin ke clipboard.")
+                        }
+
+                        HypeSecondaryButton(
+                            text = "Salin Perintah Claude Code CLI",
+                            icon = Icons.Rounded.Terminal,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            clipboard.setText(AnnotatedString(claudeCliCmd))
+                            vm.showInfoBanner("Perintah 'claude mcp add' disalin ke clipboard.")
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            OutlinedButton(
+                                onClick = {
+                                    clipboard.setText(AnnotatedString(sseUrlWithToken))
+                                    vm.showInfoBanner("URL Legacy SSE disalin.")
+                                },
+                                shape = RoundedCornerShape(999.dp),
+                                modifier = Modifier.weight(1f)
+                            ) { Text("Salin SSE", fontSize = 12.sp, color = p.pineDeep, fontWeight = FontWeight.Bold) }
+                            OutlinedButton(
+                                onClick = {
+                                    clipboard.setText(AnnotatedString(adbCmd))
+                                    vm.showInfoBanner("Perintah ADB USB disalin.")
+                                },
+                                shape = RoundedCornerShape(999.dp),
+                                modifier = Modifier.weight(1f)
+                            ) { Text("ADB USB", fontSize = 12.sp, color = p.pineDeep, fontWeight = FontWeight.Bold) }
+                        }
+                    }
+                }
             }
         }
     }
@@ -1050,16 +1185,32 @@ private fun ClaudeMcpSubScreen(state: AppUiState, vm: HypeFrameViewModel) {
 @Composable
 private fun ChatGptSubScreen(state: AppUiState, vm: HypeFrameViewModel) {
     val p = LocalHypePalette.current
+    val clipboard = LocalClipboardManager.current
+    val mcp = state.mcpStatus
+    val displayHost = if (state.mcpAllowLan && state.deviceLanIp != "127.0.0.1") state.deviceLanIp else "127.0.0.1"
+    val port = if (mcp.port.toInt() > 0) mcp.port.toInt() else 8765
+    val url = "http://$displayHost:$port/mcp?token=${mcp.token}"
+
     Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        FrostedGlassCard(modifier = Modifier.fillMaxWidth()) {
+        FrostedGlassCard(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(26.dp)) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("ChatGPT Developer Mode & Codex CLI", fontWeight = FontWeight.Bold, color = p.pineInk)
+                Text("ChatGPT, Antigravity, Cursor & Codex CLI", fontWeight = FontWeight.Bold, color = p.pineInk)
                 Text(
-                    "Gunakan endpoint MCP lokal (${if (state.mcpStatus.running) "127.0.0.1:${state.mcpStatus.port}" else "belum aktif"}) melalui Terminal PRoot untuk Codex CLI / codex-acp, atau hubungkan Remote MCP dari Profil > Claude & MCP.",
+                    "CodeReel sekarang menjalankan Server MCP Universal (Streamable HTTP + SSE) sehingga bisa langsung ditempel ke Antigravity, Cursor, Claude Code, Codex CLI, maupun n8n lewat Wi-Fi LAN yang sama.",
                     fontSize = 13.sp,
                     color = p.pineMuted
                 )
-                HypeSecondaryButton("Buka Terminal & MCP", icon = Icons.Rounded.Terminal, modifier = Modifier.fillMaxWidth()) {
+                if (!mcp.running) {
+                    HypePrimaryButton("Nyalakan Server MCP Wi-Fi LAN", icon = Icons.Rounded.Wifi, modifier = Modifier.fillMaxWidth()) {
+                        vm.toggleLocalMcpServer(enable = true, allowLan = true)
+                    }
+                } else {
+                    HypePrimaryButton("Salin URL MCP Siap Tempel", icon = Icons.Rounded.ContentCopy, modifier = Modifier.fillMaxWidth()) {
+                        clipboard.setText(AnnotatedString(url))
+                        vm.showInfoBanner("URL MCP disalin: http://$displayHost:$port/mcp?token=...")
+                    }
+                }
+                HypeSecondaryButton("Buka Terminal & Obrolan AI", icon = Icons.Rounded.Terminal, modifier = Modifier.fillMaxWidth()) {
                     vm.setAiDrawerOpen(true)
                 }
             }

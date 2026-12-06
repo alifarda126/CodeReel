@@ -678,6 +678,7 @@ fun HypeTemplateRunnerWebView(
     bgHex: String,
     accentHex: String,
     modifier: Modifier = Modifier,
+    isPlaying: Boolean = true,
     replaySeed: Int = 0
 ) {
     val ctx = LocalContext.current
@@ -688,8 +689,60 @@ fun HypeTemplateRunnerWebView(
         .replace("<", "&lt;")
         .replace(">", "&gt;")
 
-    // Try loading authentic bundled OpenMotion scene (`assets/template/t/<id>.json` + `umum.js` + `s/<adegan>.js`)
-    val bundledHtml = remember(templateId, safeTitle, accentHex, replaySeed) {
+    // 1) Authentic 12 Studio HyperFrames (`assets/template/studio/<id>/index.html`)
+    val studioPreview = remember(templateId, replaySeed) {
+        runCatching {
+            val rawHtml = ctx.assets.open("template/studio/$templateId/index.html").bufferedReader().use { it.readText() }
+            val driver = """
+                <script>
+                  (function(){
+                    var playing = true, simTime = 0, lastTs = 0;
+                    function fitStage(){
+                      var vw = Math.max(window.innerWidth || 320, 1);
+                      var vh = Math.max(window.innerHeight || 200, 1);
+                      var comp = document.querySelector('[data-composition-id]');
+                      var cw = Number(comp && comp.getAttribute('data-width')) || 1920;
+                      var ch = Number(comp && comp.getAttribute('data-height')) || 1080;
+                      var s = Math.min(vw / cw, vh / ch);
+                      var ox = (vw - cw * s) / 2, oy = (vh - ch * s) / 2;
+                      document.documentElement.style.background = '#090b10';
+                      document.body.style.transformOrigin = '0 0';
+                      document.body.style.transform = 'translate(' + ox + 'px,' + oy + 'px) scale(' + s + ')';
+                    }
+                    window.__setPlaying = function(v){ playing = !!v; };
+                    window.__replay = function(){ simTime = 0; playing = true; };
+                    function loop(now){
+                      fitStage();
+                      if (!lastTs) lastTs = now;
+                      var dt = Math.min(0.1, (now - lastTs) / 1000);
+                      lastTs = now;
+                      if (playing) simTime += dt;
+                      var tls = window.__timelines || {};
+                      for (var k in tls) {
+                        var tl = tls[k];
+                        if (tl && typeof tl.duration === 'function' && typeof tl.seek === 'function') {
+                          var d = Math.max(2, tl.duration());
+                          tl.seek(simTime % d, false);
+                        }
+                      }
+                      requestAnimationFrame(loop);
+                    }
+                    requestAnimationFrame(loop);
+                  })();
+                </script>
+            """.trimIndent()
+            val injected = if (rawHtml.contains("</body>", ignoreCase = true)) {
+                rawHtml.replace("</body>", "$driver\n</body>", ignoreCase = true)
+            } else {
+                rawHtml + driver
+            }
+            "file:///android_asset/template/studio/$templateId/" to injected
+        }.getOrNull()
+    }
+
+    // 2) Authentic 274 OpenMotion templates (`assets/template/t/<id>.json` + `umum.js` + `s/<adegan>.js`)
+    val bundledPreview = remember(templateId, safeTitle, accentHex, replaySeed) {
+        if (studioPreview != null) return@remember null
         runCatching {
             val tplRaw = ctx.assets.open("template/t/$templateId.json").bufferedReader().use { it.readText() }
             val tplObj = org.json.JSONObject(tplRaw)
@@ -698,38 +751,50 @@ fun HypeTemplateRunnerWebView(
             if (adegan.isBlank()) return@runCatching null
             val umumJs = ctx.assets.open("template/umum.js").bufferedReader().use { it.readText() }
             val sceneJs = ctx.assets.open("template/s/$adegan.js").bufferedReader().use { it.readText() }
-            """
+            val rawHtml = """
             <!doctype html>
             <html>
             <head>
             <meta name="viewport" content="width=device-width,initial-scale=1">
             <style>
               *{box-sizing:border-box;margin:0;padding:0;}
-              html,body{width:100%;height:100%;overflow:hidden;background:#000;}
-              canvas{display:block;width:100%;height:100%;}
+              html,body{width:100vw;height:100vh;overflow:hidden;background:#000;}
+              canvas{display:block;width:100vw;height:100vh;}
+              #bar{position:fixed;left:0;right:0;bottom:0;height:4px;background:rgba(255,255,255,0.2);}
+              #fill{height:100%;width:0%;background:#F39237;}
             </style>
             </head>
             <body>
               <canvas id="c"></canvas>
+              <div id="bar"><div id="fill"></div></div>
               <script>
                 const CONFIG = $cfgObj;
                 $umumJs
                 $sceneJs
                 P.title = "$safeTitle" || CONFIG.demoTitle || "";
                 if ("$accentHex" && "$accentHex".startsWith("#")) { P.accent = "$accentHex"; }
-                function fitCanvas(){
-                  const dpr = Math.min(window.devicePixelRatio || 1, 2);
-                  canvas.width = Math.max(2, Math.floor(innerWidth * dpr));
-                  canvas.height = Math.max(2, Math.floor(innerHeight * dpr));
-                }
-                fitCanvas(); addEventListener('resize', fitCanvas);
+                const fillEl = document.getElementById('fill');
+                fillEl.style.background = P.accent || '#F39237';
+                let lastW = 0, lastH = 0, playing = true, simTime = 0, lastTs = 0;
                 const dur = Math.max(3, Number(CONFIG.duration) || 10);
                 const startOffset = (CONFIG.actionRange && CONFIG.actionRange.length > 0) ? Number(CONFIG.actionRange[0]) || 0 : 0;
-                const t0 = performance.now();
+                window.__setPlaying = function(v){ playing = !!v; };
+                window.__replay = function(){ simTime = 0; playing = true; };
+                function syncCanvas(){
+                  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+                  const w = Math.max(2, Math.floor((canvas.clientWidth || window.innerWidth || 360) * dpr));
+                  const h = Math.max(2, Math.floor((canvas.clientHeight || window.innerHeight || 220) * dpr));
+                  if (w !== lastW || h !== lastH) { canvas.width = w; canvas.height = h; lastW = w; lastH = h; }
+                }
                 function tick(now){
-                  const elapsed = ((now - t0) / 1000) % dur;
-                  const t = (startOffset + elapsed) % dur;
+                  syncCanvas();
+                  if (!lastTs) lastTs = now;
+                  const dt = Math.min(0.1, (now - lastTs) / 1000);
+                  lastTs = now;
+                  if (playing) simTime = (simTime + dt) % dur;
+                  const t = (startOffset + simTime) % dur;
                   try { renderAt(t); } catch(e) {}
+                  fillEl.style.width = ((simTime / dur) * 100).toFixed(1) + '%';
                   requestAnimationFrame(tick);
                 }
                 requestAnimationFrame(tick);
@@ -737,14 +802,19 @@ fun HypeTemplateRunnerWebView(
             </body>
             </html>
             """.trimIndent()
+            "file:///android_asset/" to rawHtml
         }.getOrNull()
     }
 
     val engineKey = when {
+        templateId == "pc_origami_card" -> "papercraft_card"
         templateId.startsWith("pc_") -> "papercraft"
+        templateId == "sc_bento_reveal" -> "shotcraft_bento"
+        templateId == "sc_spotlight_hero" -> "shotcraft_spotlight"
         templateId.startsWith("sc_") -> "shotcraft"
         templateId.startsWith("rea_") -> "reavideo"
         templateId.startsWith("kz_") -> "kurzgesagt"
+        templateId == "dk_minimal_steps" -> "dankoe_steps"
         templateId.startsWith("dk_") -> "dankoe"
         templateId.startsWith("gr_") -> "graph"
         templateId.startsWith("mr_") -> "maproute"
@@ -752,26 +822,29 @@ fun HypeTemplateRunnerWebView(
         templateId.startsWith("st_") -> "storytime"
         templateId.startsWith("sf_") -> "stick"
         templateId.startsWith("zf_") -> "zack3d"
-        templateId.startsWith("lp_") || templateId.startsWith("mc_") -> "voxel"
+        templateId.startsWith("lp_") -> "lowpoly"
+        templateId.startsWith("mc_") -> "voxel"
         templateId.startsWith("mn_") -> "manim"
         templateId.startsWith("rs_") -> "riso"
         else -> "kinetic"
     }
 
-    val html = bundledHtml ?: """
+    val fallbackHtml = """
         <!doctype html>
         <html>
         <head>
         <meta name="viewport" content="width=device-width,initial-scale=1">
-        <script src="file:///android_asset/vendor/gsap.min.js"></script>
         <style>
           *{box-sizing:border-box;margin:0;padding:0;}
-          html,body{width:100%;height:100%;overflow:hidden;background:${bgHex};font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;}
-          canvas{display:block;width:100%;height:100%;}
+          html,body{width:100vw;height:100vh;overflow:hidden;background:${bgHex};font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;}
+          canvas{display:block;width:100vw;height:100vh;}
+          #bar{position:fixed;left:0;right:0;bottom:0;height:4px;background:rgba(0,0,0,0.18);}
+          #fill{height:100%;width:0%;background:${accentHex};}
         </style>
         </head>
         <body>
           <canvas id="c"></canvas>
+          <div id="bar"><div id="fill"></div></div>
           <script>
             const ENGINE = '${engineKey}';
             const TITLE = '${safeTitle}';
@@ -780,18 +853,29 @@ fun HypeTemplateRunnerWebView(
             const TPL = '${templateId}';
             const c = document.getElementById('c');
             const ctx = c.getContext('2d');
-            function resize(){
-              const dpr = Math.min(window.devicePixelRatio || 1, 2);
-              c.width = Math.max(1, Math.floor(innerWidth * dpr));
-              c.height = Math.max(1, Math.floor(innerHeight * dpr));
+            const fillEl = document.getElementById('fill');
+            let cssW = 360, cssH = 220, dpr = 1, playing = true, simTime = 0, lastTs = 0;
+            const DUR = 6.0;
+            window.__setPlaying = function(v){ playing = !!v; };
+            window.__replay = function(){ simTime = 0; playing = true; };
+            function syncSize(){
+              dpr = Math.min(window.devicePixelRatio || 1, 2);
+              const w = Math.max(100, c.clientWidth || window.innerWidth || 360);
+              const h = Math.max(80, c.clientHeight || window.innerHeight || 220);
+              const pw = Math.floor(w * dpr), ph = Math.floor(h * dpr);
+              if (c.width !== pw || c.height !== ph) { c.width = pw; c.height = ph; }
+              cssW = w; cssH = h;
               ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
             }
-            resize(); addEventListener('resize', resize);
-            const t0 = performance.now();
             function easeOut(x){ return 1 - Math.pow(1 - Math.max(0, Math.min(1, x)), 3); }
             function draw(now){
-              const t = ((now - t0) / 1000) % 6.0;
-              const w = innerWidth, h = innerHeight, cx = w/2, cy = h/2;
+              syncSize();
+              if (!lastTs) lastTs = now;
+              const dt = Math.min(0.1, (now - lastTs) / 1000);
+              lastTs = now;
+              if (playing) simTime = (simTime + dt) % DUR;
+              const t = simTime, w = cssW, h = cssH, cx = w/2, cy = h/2;
+              fillEl.style.width = ((t / DUR) * 100).toFixed(1) + '%';
               ctx.clearRect(0,0,w,h);
               ctx.fillStyle = BG; ctx.fillRect(0,0,w,h);
 
@@ -998,6 +1082,58 @@ fun HypeTemplateRunnerWebView(
                 ctx.fillStyle = '#1D4ED8BB'; ctx.fillRect(cx - 8, cy - 34, 62*s, 56*s);
                 ctx.fillStyle = '#0F172A'; ctx.font = '900 18px sans-serif'; ctx.textAlign = 'center';
                 ctx.fillText(TITLE.slice(0,22), cx, h - 22);
+              } else if (ENGINE === 'papercraft_card') {
+                const open = easeOut(Math.min(1, t/1.2));
+                ctx.save(); ctx.translate(cx, cy);
+                const pw = 66 * open;
+                ctx.fillStyle = 'rgba(0,0,0,0.14)'; ctx.fillRect(-pw-36, 42, (pw+36)*2, 10);
+                ctx.fillStyle = '#EDE4D3'; ctx.fillRect(-38 - pw, -48, pw, 92);
+                ctx.fillStyle = '#FFFDF8'; ctx.fillRect(-38, -52, 76, 98);
+                ctx.fillStyle = '#E5DAC6'; ctx.fillRect(38, -48, pw, 92);
+                ctx.strokeStyle = '#3B2F2F'; ctx.lineWidth = 1.5; ctx.strokeRect(-38, -52, 76, 98);
+                ctx.fillStyle = ACC; ctx.beginPath(); ctx.arc(0, -14, 16*open, 0, Math.PI*2); ctx.fill();
+                ctx.fillStyle = '#1E1B18'; ctx.font = '800 13px sans-serif'; ctx.textAlign = 'center';
+                ctx.fillText(TITLE.slice(0,18), 0, 26);
+                ctx.restore();
+              } else if (ENGINE === 'shotcraft_bento') {
+                const cells = [[-96,-52,90,48],[-2,-52,98,48],[-96,2,126,50],[36,2,60,50]];
+                cells.forEach((b,i)=>{
+                  const p = easeOut((t - i*0.2)/0.55);
+                  ctx.save(); ctx.globalAlpha = p;
+                  ctx.fillStyle = i===0 ? ACC : 'rgba(255,255,255,0.14)';
+                  ctx.beginPath(); ctx.roundRect(cx+b[0], cy+b[1]+(1-p)*18, b[2], b[3], 10); ctx.fill();
+                  ctx.fillStyle = i===0 ? '#092726' : '#FFF'; ctx.font = '700 11px sans-serif'; ctx.textAlign = 'center';
+                  ctx.fillText(i===0 ? TITLE.slice(0,12) : ['120 BPM','SPRING','EXPORT'][i-1], cx+b[0]+b[2]/2, cy+b[1]+b[3]/2+4+(1-p)*18);
+                  ctx.restore();
+                });
+              } else if (ENGINE === 'shotcraft_spotlight') {
+                const sweep = Math.sin(t*1.6)*60;
+                const g = ctx.createRadialGradient(cx+sweep, 10, 8, cx, cy, h*0.95);
+                g.addColorStop(0, ACC + '66'); g.addColorStop(1, 'transparent');
+                ctx.fillStyle = g; ctx.fillRect(0,0,w,h);
+                const p = easeOut(Math.min(1, t/0.8));
+                ctx.fillStyle = 'rgba(255,255,255,0.14)'; ctx.strokeStyle = ACC; ctx.lineWidth = 2;
+                ctx.beginPath(); ctx.roundRect(cx-95, cy-40+(1-p)*20, 190, 80, 16); ctx.fill(); ctx.stroke();
+                ctx.fillStyle = '#FFF'; ctx.font = '800 17px sans-serif'; ctx.textAlign = 'center';
+                ctx.fillText(TITLE.slice(0,20), cx, cy+6+(1-p)*20);
+              } else if (ENGINE === 'dankoe_steps') {
+                ctx.fillStyle = '#050507'; ctx.fillRect(0,0,w,h);
+                const prog = Math.min(1, t/2.4);
+                ctx.strokeStyle = '#FFF'; ctx.lineWidth = 1.5;
+                for (let i=0;i<5;i++) ctx.strokeRect(cx - 90 + i*38, h - 38 - i*22, 34, 16);
+                const step = Math.min(4, Math.floor(prog*5)), frac = (prog*5) - step;
+                ctx.fillStyle = '#FFF'; ctx.beginPath(); ctx.arc(cx - 73 + (step + frac)*38, h - 44 - (step + frac)*22 - Math.sin(frac*Math.PI)*18, 5.5, 0, Math.PI*2); ctx.fill();
+                ctx.font = '500 13px sans-serif'; ctx.textAlign = 'center'; ctx.fillText(TITLE.toLowerCase().slice(0,28), cx, 28);
+              } else if (ENGINE === 'lowpoly') {
+                ctx.fillStyle = '#1E293B'; ctx.fillRect(0,0,w,h);
+                ctx.fillStyle = '#CBD5E1'; ctx.fillRect(0, h-54, w, 54);
+                ctx.fillStyle = '#475569'; ctx.fillRect(cx-64, h-106, 128, 52);
+                ctx.fillStyle = '#FACC15'; ctx.fillRect(cx-44, h-92, 26, 20); ctx.fillRect(cx+18, h-92, 26, 20);
+                ctx.fillStyle = '#FFF';
+                for (let i=0;i<24;i++) ctx.fillRect(((i*47 + t*24)%w), ((i*31 + t*38)%h), 3, 3);
+                ctx.font = '800 14px monospace'; ctx.textAlign = 'center';
+                ctx.strokeStyle = '#000'; ctx.lineWidth = 3; ctx.strokeText(TITLE.slice(0,24), cx, h-18);
+                ctx.fillStyle = '#FACC15'; ctx.fillText(TITLE.slice(0,24), cx, h-18);
               } else {
                 // Default kinetic procedural showcase
                 const p = easeOut(Math.min(1, t/0.9));
@@ -1017,23 +1153,33 @@ fun HypeTemplateRunnerWebView(
         </html>
     """.trimIndent()
 
+    val (baseUrl, html) = studioPreview ?: bundledPreview ?: ("file:///android_asset/" to fallbackHtml)
     val renderKey = "${templateId}_${safeTitle}_${accentHex}_${replaySeed}"
     AndroidView(
         modifier = modifier,
         factory = { wCtx ->
             WebView(wCtx).apply {
+                layoutParams = android.view.ViewGroup.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT
+                )
+                setBackgroundColor(android.graphics.Color.TRANSPARENT)
                 settings.javaScriptEnabled = true
                 settings.allowFileAccess = true
+                settings.allowFileAccessFromFileURLs = true
+                settings.allowUniversalAccessFromFileURLs = true
                 settings.domStorageEnabled = true
                 settings.cacheMode = WebSettings.LOAD_NO_CACHE
                 tag = renderKey
-                loadDataWithBaseURL("file:///android_asset/", html, "text/html", "utf-8", null)
+                loadDataWithBaseURL(baseUrl, html, "text/html", "utf-8", null)
             }
         },
         update = { web ->
             if (web.tag != renderKey) {
                 web.tag = renderKey
-                web.loadDataWithBaseURL("file:///android_asset/", html, "text/html", "utf-8", null)
+                web.loadDataWithBaseURL(baseUrl, html, "text/html", "utf-8", null)
+            } else {
+                web.evaluateJavascript("window.__setPlaying && window.__setPlaying($isPlaying);", null)
             }
         }
     )

@@ -76,6 +76,8 @@ data class AppUiState(
     val cloudBackups: List<JSONObject> = emptyList(),
     val tiktokStatus: JSONObject = JSONObject(),
     val mcpStatus: FfiMcpStatus = FfiMcpStatus(false, "127.0.0.1", 0u, ""),
+    val mcpAllowLan: Boolean = false,
+    val deviceLanIp: String = "127.0.0.1",
     val prootStatus: ProotEnvironmentStatus? = null,
     val terminalOutput: List<String> = listOf(
         "CodeReel Terminal • PRoot Linux Mini & Local MCP Bridge",
@@ -239,6 +241,8 @@ class HypeFrameViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun dismissBanner() = _state.update { it.copy(bannerMessage = null, errorMessage = null) }
+
+    fun showInfoBanner(msg: String) = _state.update { it.copy(bannerMessage = msg) }
 
     fun completeOnboarding() {
         updateSetting { put("onboarding_done", true) }
@@ -1123,26 +1127,39 @@ class HypeFrameViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    // ==================== LOCAL RUST MCP SERVER & TERMINAL ====================
+    // ==================== UNIVERSAL RUST MCP SERVER (HTTP + SSE + LAN) & TERMINAL ====================
 
-    fun toggleLocalMcpServer(enable: Boolean) {
+    fun setMcpAllowLan(allow: Boolean) {
+        val wasRunning = _state.value.mcpStatus.running
+        _state.update { it.copy(mcpAllowLan = allow, deviceLanIp = detectLanIpv4()) }
+        if (wasRunning) {
+            toggleLocalMcpServer(enable = true, allowLan = allow)
+        }
+    }
+
+    fun toggleLocalMcpServer(enable: Boolean, allowLan: Boolean = _state.value.mcpAllowLan) {
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
                 val app = getApplication<Application>()
+                val lanIp = detectLanIpv4()
                 if (enable) {
-                    val status = engine.startLocalMcpServer()
+                    val status = engine.startLocalMcpServerWithLan(allowLan)
+                    val displayHost = if (allowLan) lanIp else "127.0.0.1"
+                    val mcpUrl = "http://$displayHost:${status.port}/mcp"
                     prootManager.writeMcpBridgeFiles(status.port.toInt(), status.token)
                     KeepAliveForegroundService.start(
                         app,
                         "CodeReel MCP Aktif",
-                        "127.0.0.1:${status.port} • 76 alat edit video siap dipakai CLI/Claude."
+                        "$mcpUrl • 80 alat edit video siap dipakai."
                     )
                     _state.update {
                         it.copy(
                             mcpStatus = status,
+                            mcpAllowLan = allowLan,
+                            deviceLanIp = lanIp,
                             prootStatus = prootManager.inspectStatus(),
-                            terminalOutput = it.terminalOutput + "[MCP] Server aktif di 127.0.0.1:${status.port} (token ditulis ke codereel-mcp.env)",
-                            bannerMessage = "Server MCP Rust lokal aktif di 127.0.0.1:${status.port}."
+                            terminalOutput = it.terminalOutput + "[MCP] Universal HTTP/SSE/TCP aktif di $mcpUrl",
+                            bannerMessage = "Server MCP aktif di $mcpUrl"
                         )
                     }
                 } else {
@@ -1151,6 +1168,7 @@ class HypeFrameViewModel(application: Application) : AndroidViewModel(applicatio
                     _state.update {
                         it.copy(
                             mcpStatus = engine.getLocalMcpStatus(),
+                            deviceLanIp = lanIp,
                             terminalOutput = it.terminalOutput + "[MCP] Server dihentikan.",
                             bannerMessage = "Server MCP lokal dihentikan."
                         )
@@ -1158,6 +1176,27 @@ class HypeFrameViewModel(application: Application) : AndroidViewModel(applicatio
                 }
             }.onFailure { postError(it) }
         }
+    }
+
+    private fun detectLanIpv4(): String {
+        return runCatching {
+            val ifaces = java.net.NetworkInterface.getNetworkInterfaces()
+            while (ifaces.hasMoreElements()) {
+                val iface = ifaces.nextElement()
+                if (!iface.isUp || iface.isLoopback) continue
+                val addrs = iface.inetAddresses
+                while (addrs.hasMoreElements()) {
+                    val addr = addrs.nextElement()
+                    if (!addr.isLoopbackAddress && addr is java.net.Inet4Address) {
+                        val ip = addr.hostAddress ?: continue
+                        if (ip.startsWith("192.168.") || ip.startsWith("10.") || ip.startsWith("172.")) {
+                            return ip
+                        }
+                    }
+                }
+            }
+            "127.0.0.1"
+        }.getOrDefault("127.0.0.1")
     }
 
     fun runTerminalCommand(cmd: String) {

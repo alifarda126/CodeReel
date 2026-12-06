@@ -1201,17 +1201,31 @@ impl HypeFrameEngine {
         .map_err(|e| AppError::Serialization(e.to_string()))?)
     }
 
-    // ==================== LOCAL RUST MCP SERVER ====================
+    // ==================== UNIVERSAL RUST MCP SERVER (HTTP + SSE + TCP) ====================
 
     pub fn start_local_mcp_server(&self) -> Result<FfiMcpStatus, FfiError> {
+        self.start_local_mcp_server_with_lan(false)
+    }
+
+    pub fn start_local_mcp_server_with_lan(&self, allow_lan: bool) -> Result<FfiMcpStatus, FfiError> {
         let mut guard = self
             .mcp_server
             .lock()
             .map_err(|_| AppError::Internal("MCP mutex poisoned".into()))?;
         if let Some(existing) = guard.as_ref() {
-            return Ok(map_mcp(&existing.info));
+            let currently_lan = existing.info.host == "0.0.0.0";
+            if currently_lan == allow_lan {
+                return Ok(map_mcp(&existing.info));
+            }
+            if let Some(mut old) = guard.take() {
+                old.stop();
+            }
         }
-        let srv = self.rt.block_on(LocalMcpServer::start(self.dispatcher.clone()))?;
+        let srv = self.rt.block_on(LocalMcpServer::start_with_options(
+            self.dispatcher.clone(),
+            allow_lan,
+            hypeframe_mcp::DEFAULT_MCP_PORT,
+        ))?;
         let status = map_mcp(&srv.info);
         *guard = Some(srv);
         Ok(status)
