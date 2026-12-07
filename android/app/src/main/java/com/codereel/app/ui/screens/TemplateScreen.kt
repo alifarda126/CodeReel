@@ -1,11 +1,21 @@
 package com.codereel.app.ui.screens
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import android.util.Base64
 import android.util.LruCache
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import java.io.ByteArrayOutputStream
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -247,128 +257,18 @@ fun TemplateScreen(state: AppUiState, vm: HypeFrameViewModel) {
     }
 
     selectedTemplate?.let { tpl ->
-        val id = tpl.optString("id")
-        val defaultTitle = tpl.optString("judul").ifBlank { tpl.optString("nama", id) }
-        val bgHex = tpl.optString("warna", "#0C2221").ifBlank { "#0C2221" }
-        val defaultAcc = tpl.optString("aksen", "#F39237").ifBlank { "#F39237" }
-        var customTitle by remember(id) { mutableStateOf(defaultTitle) }
-        var customAccent by remember(id) { mutableStateOf(defaultAcc) }
-        var aspect by remember(id) { mutableStateOf("9:16") }
-        var isPreviewPlaying by remember(id) { mutableStateOf(true) }
-        var replaySeed by remember(id) { mutableIntStateOf(0) }
-
-        ModalBottomSheet(
-            onDismissRequest = { selectedTemplate = null },
-            containerColor = p.permukaan,
-            contentColor = p.pineInk,
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 8.dp)
-                    .navigationBarsPadding(),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Pratinjau Live & Remix", style = MaterialTheme.typography.titleLarge, color = p.pineInk)
-                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        TextButton(onClick = { isPreviewPlaying = !isPreviewPlaying }) {
-                            Icon(
-                                if (isPreviewPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                contentDescription = null,
-                                tint = p.pineDeep,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(Modifier.width(3.dp))
-                            Text(if (isPreviewPlaying) "Jeda" else "Putar", color = p.pineDeep, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                        }
-                        TextButton(onClick = { isPreviewPlaying = true; replaySeed++ }) {
-                            Icon(Icons.Rounded.Replay, contentDescription = null, tint = p.pineDeep, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(3.dp))
-                            Text("Ulangi", color = p.pineDeep, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                        }
-                    }
-                }
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(230.dp)
-                        .clip(RoundedCornerShape(22.dp))
-                        .border(1.5.dp, Color.White.copy(alpha = 0.75f), RoundedCornerShape(22.dp))
-                ) {
-                    HypeTemplateRunnerWebView(
-                        templateId = id,
-                        titleText = customTitle,
-                        bgHex = bgHex,
-                        accentHex = customAccent,
-                        isPlaying = isPreviewPlaying,
-                        replaySeed = replaySeed,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                    Surface(
-                        color = Color.Black.copy(alpha = 0.58f),
-                        shape = RoundedCornerShape(999.dp),
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(10.dp)
-                    ) {
-                        Text(
-                            "${if (isPreviewPlaying) "● LIVE" else "⏸ JEDA"} • ${tpl.optDouble("detik", 6.0).toInt()} dtk",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                        )
-                    }
-                }
-                Text(tpl.optString("ringkas", ""), fontSize = 13.sp, color = p.pineMuted)
-
-                OutlinedTextField(
-                    value = customTitle,
-                    onValueChange = { customTitle = it },
-                    label = { Text("Judul teks utama") },
-                    shape = RoundedCornerShape(18.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Text("Warna aksen", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = p.pineMuted)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("#F39237", "#092726", "#2F8885", "#1F7A63", "#D64545").forEach { hex ->
-                        FilterChip(
-                            selected = customAccent.equals(hex, ignoreCase = true),
-                            onClick = { customAccent = hex },
-                            shape = RoundedCornerShape(999.dp),
-                            label = { Text(hex, fontSize = 11.sp) }
-                        )
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("9:16", "16:9", "1:1", "4:5").forEach { r ->
-                        FilterChip(selected = aspect == r, onClick = { aspect = r }, shape = RoundedCornerShape(999.dp), label = { Text(r) })
-                    }
-                }
-                HypePrimaryButton(
-                    text = "Pakai Template ke Editor",
-                    icon = Icons.Rounded.AutoFixHigh,
-                    large = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = {
-                        val params = JSONObject().apply {
-                            put("judul", customTitle)
-                            put("warna_utama", customAccent)
-                        }
-                        selectedTemplate = null
-                        vm.useTemplate(id, params, aspect)
-                    }
-                )
-                Spacer(Modifier.height(10.dp))
+        TemplateDetailSheet(
+            tpl = tpl,
+            onDismiss = { selectedTemplate = null },
+            onUseStandardTemplate = { id, params, aspect ->
+                selectedTemplate = null
+                vm.useTemplate(id, params, aspect)
+            },
+            onCreatePresenter = { title, mediaUri, isVideo, sections, aspect ->
+                selectedTemplate = null
+                vm.createPresenterProject(title, mediaUri, isVideo, sections, aspect)
             }
-        }
+        )
     }
 
     if (showLessons) {
@@ -699,4 +599,667 @@ private fun TemplateVisualThumbnail(
             Icon(Icons.Rounded.PlayArrow, contentDescription = "Pratinjau", tint = Color(0xFF092726), modifier = Modifier.size(16.dp))
         }
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TemplateDetailSheet(
+    tpl: JSONObject,
+    onDismiss: () -> Unit,
+    onUseStandardTemplate: (String, JSONObject, String) -> Unit,
+    onCreatePresenter: (String, Uri?, Boolean, List<JSONObject>, String) -> Unit
+) {
+    val p = LocalHypePalette.current
+    val ctx = LocalContext.current
+    val id = tpl.optString("id")
+    val kind = tpl.optString("jenis", "motion")
+    val isPresenter = kind == "presenter" || id == "pr-kinetik"
+    val templateName = tpl.optString("nama").ifBlank { tpl.optString("judul", id) }
+    val defaultTitle = tpl.optString("judul").ifBlank { templateName }
+    val bgHex = tpl.optString("warna", "#0C2221").ifBlank { "#0C2221" }
+    val defaultAcc = tpl.optString("aksen", "#F39237").ifBlank { "#F39237" }
+    val remixObj = tpl.optJSONObject("remix")
+    val remixFields = remember(id) {
+        val arr = remixObj?.optJSONArray("isian")
+        if (arr == null) emptyList()
+        else (0 until arr.length()).mapNotNull { runCatching { arr.getJSONObject(it) }.getOrNull() }
+    }
+
+    var isPreviewPlaying by remember(id) { mutableStateOf(true) }
+    var replaySeed by remember(id) { mutableIntStateOf(0) }
+    var aspect by remember(id) { mutableStateOf(if (isPresenter) "16:9" else "9:16") }
+
+    // Standard template state
+    var customTitle by remember(id) { mutableStateOf(defaultTitle) }
+    var customAccent by remember(id) { mutableStateOf(defaultAcc) }
+
+    // Dynamic remix.isian fields state (e.g. st-kaca, st-partikel, st-kode3d, st-kanopi)
+    val remixValues = remember(id) {
+        mutableStateMapOf<String, String>().apply {
+            remixFields.forEach { f ->
+                put(f.optString("id"), f.optString("nilai"))
+            }
+        }
+    }
+
+    // Presenter (`pr-kinetik`) state matching Screenshot #5 workflow
+    var presenterMediaUri by remember(id) { mutableStateOf<Uri?>(null) }
+    var presenterMediaIsVideo by remember(id) { mutableStateOf(false) }
+    var presenterThumb by remember(id) { mutableStateOf<ImageBitmap?>(null) }
+    var presenterDataUrl by remember(id) { mutableStateOf<String?>(null) }
+
+    var s1On by remember(id) { mutableStateOf(true) }
+    var s1Keyword by remember(id) { mutableStateOf("Prompt") }
+    var s1Explain by remember(id) { mutableStateOf("Perintah singkat yang memberi tahu AI\napa yang kamu mau") }
+    var s1Extra by remember(id) { mutableIntStateOf(0) }
+
+    var s2On by remember(id) { mutableStateOf(true) }
+    var s2Title by remember(id) { mutableStateOf("3 tips prompt") }
+    var s2Points by remember(id) { mutableStateOf("Tulis tujuan videonya\nSebut gaya dan warna\nTentukan durasi akhir") }
+    var s2Extra by remember(id) { mutableIntStateOf(0) }
+
+    var s3On by remember(id) { mutableStateOf(true) }
+    var s3Title by remember(id) { mutableStateOf("Prompt biasa vs jelas") }
+    var s3Left by remember(id) { mutableStateOf("Bikin video promo\nTerlalu umum") }
+    var s3Right by remember(id) { mutableStateOf("Promo kopi 15 detik\nGaya hangat, CTA jelas") }
+    var s3Extra by remember(id) { mutableIntStateOf(0) }
+
+    var s4On by remember(id) { mutableStateOf(true) }
+    var s4Summary by remember(id) { mutableStateOf("Prompt jelas bikin hasil jauh lebih cepat") }
+    var s4Cta by remember(id) { mutableStateOf("Coba praktik sekarang di CodeReel") }
+    var s4Extra by remember(id) { mutableIntStateOf(0) }
+
+    val presenterMediaPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            presenterMediaUri = uri
+            val mime = ctx.contentResolver.getType(uri).orEmpty()
+            presenterMediaIsVideo = mime.startsWith("video/")
+        }
+    }
+
+    LaunchedEffect(presenterMediaUri, presenterMediaIsVideo) {
+        val uri = presenterMediaUri
+        if (uri == null) {
+            presenterThumb = null
+            presenterDataUrl = null
+            return@LaunchedEffect
+        }
+        val (bmp, dataUrl) = withContext(Dispatchers.IO) {
+            loadPresenterPreviewBitmap(ctx, uri, presenterMediaIsVideo)
+        }
+        presenterThumb = bmp?.asImageBitmap()
+        presenterDataUrl = dataUrl
+    }
+
+    val totalPresenterSec =
+        (if (s1On) 8 + s1Extra else 0) +
+            (if (s2On) 10 + s2Extra else 0) +
+            (if (s3On) 10 + s3Extra else 0) +
+            (if (s4On) 8 + s4Extra else 0)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = p.permukaan,
+        contentColor = p.pineInk,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(0.90f)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 4.dp)
+                .navigationBarsPadding(),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // Top bar matching Screenshot #5: Template Title + Close X button
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = templateName,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = p.pineInk,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Surface(
+                    color = Color.White.copy(alpha = 0.85f),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, p.glassCardBorder),
+                    modifier = Modifier.size(38.dp)
+                ) {
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Tutup", tint = p.pineDeep, modifier = Modifier.size(20.dp))
+                    }
+                }
+            }
+
+            // Live interactive preview player with overlaid Play/Pause + Replay controls
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(if (isPresenter) 206.dp else 226.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .border(1.5.dp, Color.White.copy(alpha = 0.78f), RoundedCornerShape(22.dp))
+            ) {
+                HypeTemplateRunnerWebView(
+                    templateId = id,
+                    titleText = if (isPresenter) s1Keyword else customTitle,
+                    subtitleText = if (isPresenter) s1Explain else "",
+                    presenterImageDataUrl = if (isPresenter) presenterDataUrl else null,
+                    bgHex = bgHex,
+                    accentHex = customAccent,
+                    isPlaying = isPreviewPlaying,
+                    replaySeed = replaySeed,
+                    modifier = Modifier.fillMaxSize()
+                )
+                Surface(
+                    color = Color.Black.copy(alpha = 0.58f),
+                    shape = RoundedCornerShape(999.dp),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(10.dp)
+                ) {
+                    val durLabel = if (isPresenter) totalPresenterSec else tpl.optDouble("detik", 6.0).toInt()
+                    Text(
+                        "${if (isPreviewPlaying) "● LIVE" else "⏸ JEDA"} • $durLabel dtk",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Surface(
+                        color = Color.Black.copy(alpha = 0.62f),
+                        shape = CircleShape,
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clickable { isPreviewPlaying = !isPreviewPlaying }
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                if (isPreviewPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                contentDescription = if (isPreviewPlaying) "Jeda" else "Putar",
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    Surface(
+                        color = Color.Black.copy(alpha = 0.62f),
+                        shape = CircleShape,
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clickable { isPreviewPlaying = true; replaySeed++ }
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.Rounded.Replay,
+                                contentDescription = "Ulangi",
+                                tint = Color.White,
+                                modifier = Modifier.size(17.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (isPresenter) {
+                // Presenter Photo/Video Picker row matching Screenshot #5
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(52.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color.White.copy(alpha = 0.85f))
+                            .border(1.dp, p.glassCardBorder, RoundedCornerShape(16.dp))
+                            .clickable {
+                                presenterMediaPicker.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
+                                )
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (presenterThumb != null) {
+                            Image(
+                                bitmap = presenterThumb!!,
+                                contentDescription = "Presenter",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            Icon(Icons.Rounded.PersonOutline, contentDescription = null, tint = p.pineDeep, modifier = Modifier.size(26.dp))
+                        }
+                    }
+
+                    HypeSecondaryButton(
+                        text = when {
+                            presenterMediaUri == null -> "Pilih foto atau video"
+                            presenterMediaIsVideo -> "Video presenter dipilih • Ganti"
+                            else -> "Foto presenter dipilih • Ganti"
+                        },
+                        onClick = {
+                            presenterMediaPicker.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
+                            )
+                        }
+                    )
+
+                    if (presenterMediaUri != null) {
+                        IconButton(
+                            onClick = { presenterMediaUri = null },
+                            modifier = Modifier.size(34.dp)
+                        ) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Hapus media", tint = p.pineMuted, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+
+                // 4 Toggleable Presenter Sections matching Screenshot #5
+                PresenterSectionCard(
+                    title = "Kata kunci",
+                    durationSec = 8 + s1Extra,
+                    checked = s1On,
+                    onCheckedChange = { s1On = it },
+                    extraSec = s1Extra,
+                    onExtraSecChange = { s1Extra = it }
+                ) {
+                    OutlinedTextField(
+                        value = s1Keyword,
+                        onValueChange = { s1Keyword = it },
+                        label = { Text("Kata kunci") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = s1Explain,
+                        onValueChange = { s1Explain = it },
+                        label = { Text("Penjelasan") },
+                        minLines = 2,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                PresenterSectionCard(
+                    title = "Daftar poin",
+                    durationSec = 10 + s2Extra,
+                    checked = s2On,
+                    onCheckedChange = { s2On = it },
+                    extraSec = s2Extra,
+                    onExtraSecChange = { s2Extra = it }
+                ) {
+                    OutlinedTextField(
+                        value = s2Title,
+                        onValueChange = { s2Title = it },
+                        label = { Text("Judul daftar") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = s2Points,
+                        onValueChange = { s2Points = it },
+                        label = { Text("Poin (1 baris = 1 poin)") },
+                        minLines = 3,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                PresenterSectionCard(
+                    title = "Perbandingan",
+                    durationSec = 10 + s3Extra,
+                    checked = s3On,
+                    onCheckedChange = { s3On = it },
+                    extraSec = s3Extra,
+                    onExtraSecChange = { s3Extra = it }
+                ) {
+                    OutlinedTextField(
+                        value = s3Title,
+                        onValueChange = { s3Title = it },
+                        label = { Text("Judul") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = s3Left,
+                        onValueChange = { s3Left = it },
+                        label = { Text("Sisi kiri") },
+                        minLines = 2,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = s3Right,
+                        onValueChange = { s3Right = it },
+                        label = { Text("Sisi kanan") },
+                        minLines = 2,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                PresenterSectionCard(
+                    title = "Penutup",
+                    durationSec = 8 + s4Extra,
+                    checked = s4On,
+                    onCheckedChange = { s4On = it },
+                    extraSec = s4Extra,
+                    onExtraSecChange = { s4Extra = it }
+                ) {
+                    OutlinedTextField(
+                        value = s4Summary,
+                        onValueChange = { s4Summary = it },
+                        label = { Text("Ringkasan") },
+                        minLines = 2,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = s4Cta,
+                        onValueChange = { s4Cta = it },
+                        label = { Text("Ajakan") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("16:9", "9:16", "1:1").forEach { r ->
+                        FilterChip(
+                            selected = aspect == r,
+                            onClick = { aspect = r },
+                            shape = RoundedCornerShape(999.dp),
+                            label = { Text(r, fontWeight = FontWeight.Bold) }
+                        )
+                    }
+                }
+
+                HypePrimaryButton(
+                    text = "Buat Video Presenter ($totalPresenterSec detik)",
+                    icon = Icons.Rounded.AutoFixHigh,
+                    enabled = totalPresenterSec > 0,
+                    large = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        val secs = listOf(
+                            JSONObject().apply {
+                                put("id", "B1")
+                                put("label", "Kata kunci")
+                                put("enabled", s1On)
+                                put("duration_sec", 8 + s1Extra)
+                                put("heading", s1Keyword)
+                                put("body", s1Explain)
+                            },
+                            JSONObject().apply {
+                                put("id", "B2")
+                                put("label", "Daftar poin")
+                                put("enabled", s2On)
+                                put("duration_sec", 10 + s2Extra)
+                                put("heading", s2Title)
+                                put("body", s2Points)
+                            },
+                            JSONObject().apply {
+                                put("id", "B3")
+                                put("label", "Perbandingan")
+                                put("enabled", s3On)
+                                put("duration_sec", 10 + s3Extra)
+                                put("heading", s3Title)
+                                put("body", "$s3Left  →  $s3Right")
+                            },
+                            JSONObject().apply {
+                                put("id", "B4")
+                                put("label", "Penutup")
+                                put("enabled", s4On)
+                                put("duration_sec", 8 + s4Extra)
+                                put("heading", s4Summary)
+                                put("body", s4Cta)
+                            }
+                        )
+                        onCreatePresenter(
+                            s1Keyword.ifBlank { templateName },
+                            presenterMediaUri,
+                            presenterMediaIsVideo,
+                            secs,
+                            aspect
+                        )
+                    }
+                )
+            } else if (remixFields.isNotEmpty()) {
+                // Dynamic Studio remix.isian form (`st-kaca`, `st-partikel`, `st-kode3d`, `st-kanopi`, etc.)
+                val tetap = remixObj?.optString("tetap").orEmpty()
+                val ganti = remixObj?.optString("ganti").orEmpty()
+                if (tetap.isNotBlank() || ganti.isNotBlank()) {
+                    FrostedGlassCard(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp)) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            if (tetap.isNotBlank()) {
+                                Text("Yang tetap: $tetap", fontSize = 11.5.sp, color = p.pineMuted)
+                            }
+                            if (ganti.isNotBlank()) {
+                                Text("Bisa diganti: $ganti", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = p.pineDeep)
+                            }
+                        }
+                    }
+                } else {
+                    Text(tpl.optString("ringkas", ""), fontSize = 13.sp, color = p.pineMuted)
+                }
+
+                remixFields.forEach { field ->
+                    val fid = field.optString("id")
+                    val flabel = field.optString("label", fid)
+                    val maxChars = field.optInt("maks", 80).coerceAtLeast(8)
+                    val curVal = remixValues[fid] ?: field.optString("nilai")
+                    OutlinedTextField(
+                        value = curVal,
+                        onValueChange = { remixValues[fid] = it.take(maxChars) },
+                        label = { Text("$flabel (maks $maxChars)") },
+                        singleLine = maxChars <= 32,
+                        minLines = if (maxChars > 32) 2 else 1,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("9:16", "16:9", "1:1", "4:5").forEach { r ->
+                        FilterChip(selected = aspect == r, onClick = { aspect = r }, shape = RoundedCornerShape(999.dp), label = { Text(r) })
+                    }
+                }
+
+                HypePrimaryButton(
+                    text = "Pakai Template ke Editor",
+                    icon = Icons.Rounded.AutoFixHigh,
+                    large = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        val params = JSONObject().apply {
+                            put("judul", remixValues["judul"] ?: remixValues.values.firstOrNull() ?: defaultTitle)
+                            put("warna_utama", customAccent)
+                            remixValues.forEach { (k, v) -> put(k, v) }
+                        }
+                        onUseStandardTemplate(id, params, aspect)
+                    }
+                )
+            } else {
+                // Standard Motion / Skill Pack template sheet with clean circular color swatches
+                Text(tpl.optString("ringkas", ""), fontSize = 13.sp, color = p.pineMuted)
+
+                OutlinedTextField(
+                    value = customTitle,
+                    onValueChange = { customTitle = it },
+                    label = { Text("Judul teks utama") },
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Text("Warna aksen", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = p.pineMuted)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    listOf("#F39237", "#092726", "#2F8885", "#1F7A63", "#D64545", "#4F46E5").forEach { hex ->
+                        val swCol = runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrDefault(p.accentWarm)
+                        val isSel = customAccent.equals(hex, ignoreCase = true)
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(swCol)
+                                .border(
+                                    width = if (isSel) 3.dp else 1.5.dp,
+                                    color = if (isSel) Color.White else Color.White.copy(alpha = 0.5f),
+                                    shape = CircleShape
+                                )
+                                .clickable { customAccent = hex },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (isSel) {
+                                Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("9:16", "16:9", "1:1", "4:5").forEach { r ->
+                        FilterChip(selected = aspect == r, onClick = { aspect = r }, shape = RoundedCornerShape(999.dp), label = { Text(r) })
+                    }
+                }
+
+                HypePrimaryButton(
+                    text = "Pakai Template ke Editor",
+                    icon = Icons.Rounded.AutoFixHigh,
+                    large = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        val params = JSONObject().apply {
+                            put("judul", customTitle)
+                            put("warna_utama", customAccent)
+                        }
+                        onUseStandardTemplate(id, params, aspect)
+                    }
+                )
+            }
+
+            Spacer(Modifier.height(14.dp))
+        }
+    }
+}
+
+@Composable
+private fun PresenterSectionCard(
+    title: String,
+    durationSec: Int,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    extraSec: Int,
+    onExtraSecChange: (Int) -> Unit,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val p = LocalHypePalette.current
+    FrostedGlassCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Checkbox(
+                    checked = checked,
+                    onCheckedChange = onCheckedChange,
+                    colors = CheckboxDefaults.colors(
+                        checkedColor = p.pineDeep,
+                        uncheckedColor = p.pineMuted,
+                        checkmarkColor = Color.White
+                    )
+                )
+                Column {
+                    Text(title, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = p.pineInk)
+                    Text("$durationSec detik", fontSize = 11.5.sp, color = p.pineMuted)
+                }
+            }
+
+            if (checked) {
+                content()
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        "Waktu baca tambahan: $extraSec detik",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = p.pineMuted
+                    )
+                    Slider(
+                        value = extraSec.toFloat(),
+                        onValueChange = { onExtraSecChange(it.toInt().coerceIn(0, 12)) },
+                        valueRange = 0f..12f,
+                        steps = 11,
+                        colors = SliderDefaults.colors(
+                            thumbColor = p.accentWarm,
+                            activeTrackColor = p.pineDeep,
+                            inactiveTrackColor = p.pineMuted.copy(alpha = 0.28f)
+                        )
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun loadPresenterPreviewBitmap(
+    ctx: android.content.Context,
+    uri: Uri,
+    isVideo: Boolean
+): Pair<Bitmap?, String?> {
+    return runCatching {
+        val rawBmp: Bitmap? = if (isVideo) {
+            val mmr = MediaMetadataRetriever()
+            try {
+                mmr.setDataSource(ctx, uri)
+                mmr.getFrameAtTime(500_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+            } finally {
+                runCatching { mmr.release() }
+            }
+        } else {
+            ctx.contentResolver.openInputStream(uri)?.use { inp ->
+                val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
+                BitmapFactory.decodeStream(inp, null, opts)
+            }
+        }
+        if (rawBmp == null) return@runCatching null to null
+        val maxDim = 360
+        val scale = minOf(maxDim.toFloat() / rawBmp.width.coerceAtLeast(1), maxDim.toFloat() / rawBmp.height.coerceAtLeast(1), 1f)
+        val scaled = if (scale < 1f) {
+            Bitmap.createScaledBitmap(rawBmp, (rawBmp.width * scale).toInt().coerceAtLeast(1), (rawBmp.height * scale).toInt().coerceAtLeast(1), true)
+        } else rawBmp
+        val baos = ByteArrayOutputStream()
+        scaled.compress(Bitmap.CompressFormat.JPEG, 78, baos)
+        val b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+        scaled to "data:image/jpeg;base64,$b64"
+    }.getOrDefault(null to null)
 }

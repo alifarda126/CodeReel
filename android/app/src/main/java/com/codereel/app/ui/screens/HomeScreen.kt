@@ -54,14 +54,7 @@ fun HomeScreen(
 ) {
     val p = LocalHypePalette.current
     var showNewProjectSheet by remember { mutableStateOf(false) }
-    var showBedahVideoSheet by remember { mutableStateOf(false) }
     var homeSearch by remember { mutableStateOf("") }
-
-    LaunchedEffect(state.pickedVideoUriForBedah) {
-        if (state.pickedVideoUriForBedah != null) {
-            showBedahVideoSheet = true
-        }
-    }
 
     val creatorName = state.accountProfile?.optString("name")
         ?.takeIf { it.isNotBlank() }
@@ -232,11 +225,11 @@ fun HomeScreen(
                         label = "Bedah video",
                         value = "VIDEO",
                         unit = ".md",
-                        statusTag = "Remake",
+                        statusTag = "Tiru",
                         ringProgress = 0.72f,
                         ringColor = Color(0xFFEA733D),
                         icon = Icons.Rounded.Science,
-                        onClick = { showBedahVideoSheet = true }
+                        onClick = onPickVideoToImitate
                     )
                     StudioStatGlassCard(
                         label = "Impor file",
@@ -315,24 +308,6 @@ fun HomeScreen(
             onCreate = { name, aspect, fps, dur, hd, aiPrompt ->
                 showNewProjectSheet = false
                 vm.createProject(name, aspect, fps, dur, hd, aiPrompt)
-            }
-        )
-    }
-
-    if (showBedahVideoSheet) {
-        BedahVideoSheet(
-            state = state,
-            onPickLocalVideo = onPickVideoToImitate,
-            onAnalyze = { title, src, dur, aspect, style, notes ->
-                vm.analyzeVideoToVideoMd(title, src, dur, aspect, style, notes)
-            },
-            onRemake = { alsoAi ->
-                showBedahVideoSheet = false
-                vm.remakeFromLastVideoMd(alsoAi)
-            },
-            onDismiss = {
-                showBedahVideoSheet = false
-                vm.setPickedVideoForBedah(null)
             }
         )
     }
@@ -872,197 +847,4 @@ private fun OnboardingTourDialog(onFinish: () -> Unit) {
             )
         }
     )
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun BedahVideoSheet(
-    state: AppUiState,
-    onPickLocalVideo: () -> Unit,
-    onAnalyze: (String, String, Int, String, String, String) -> Unit,
-    onRemake: (Boolean) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val p = LocalHypePalette.current
-    var title by remember { mutableStateOf("") }
-    var sourceRef by remember(state.pickedVideoUriForBedah) { mutableStateOf(state.pickedVideoUriForBedah ?: "") }
-    var duration by remember { mutableIntStateOf(15) }
-    var aspect by remember { mutableStateOf("9:16") }
-    var remakeStyle by remember { mutableStateOf("shotcraft") }
-    var notes by remember { mutableStateOf("") }
-    var showRawMd by remember { mutableStateOf(false) }
-
-    val styleOptions = listOf(
-        "shotcraft" to "Shotcraft Promo",
-        "papercraft" to "Papercraft Pop-Up",
-        "kurzgesagt" to "Kurzgesagt Space",
-        "dan_koe" to "Dan Koe B&W",
-        "storytime" to "Storytime Toon ID",
-        "manim" to "Manim Math",
-        "breakdown" to "3D Teardown",
-        "map" to "Map Route"
-    )
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = p.permukaan,
-        contentColor = p.pineInk,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 8.dp)
-                .navigationBarsPadding(),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                HypeTileIcon(Icons.Rounded.Science, TileTint.KORAL, size = 42.dp)
-                Column {
-                    Text("Bedah Video (VIDEO.md)", style = MaterialTheme.typography.headlineMedium, color = p.pineInk)
-                    Text("Reverse-engineer shot-by-shot ala rea-video & remake ke CodeReel", fontSize = 12.sp, color = p.pineMuted)
-                }
-            }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
-                    value = sourceRef,
-                    onValueChange = { sourceRef = it },
-                    label = { Text("Tautan YouTube / TikTok atau video lokal") },
-                    placeholder = { Text("https://youtu.be/... atau pilih berkas") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.weight(1f)
-                )
-                FilledIconButton(
-                    onClick = onPickLocalVideo,
-                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = p.pineDeep, contentColor = Color.White),
-                    modifier = Modifier.size(48.dp)
-                ) {
-                    Icon(Icons.Rounded.VideoFile, contentDescription = "Pilih Video")
-                }
-            }
-
-            OutlinedTextField(
-                value = title,
-                onValueChange = { title = it },
-                label = { Text("Judul remake (opsional)") },
-                singleLine = true,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            OutlinedTextField(
-                value = notes,
-                onValueChange = { notes = it },
-                label = { Text("Catatan adegan / teks per shot (1 baris = 1 shot)") },
-                placeholder = { Text("Contoh:\nHook: Kenapa aplikasi ini super cepat?\nDemo fitur 3 kartu\nKlimaks benchmark 10x") },
-                minLines = 2,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Text("Gaya Remake Target", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = p.pineMuted)
-            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                styleOptions.forEach { (id, lbl) ->
-                    FilterChip(
-                        selected = remakeStyle == id,
-                        onClick = { remakeStyle = id },
-                        shape = RoundedCornerShape(999.dp),
-                        label = { Text(lbl, fontSize = 12.sp) }
-                    )
-                }
-            }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-                listOf("9:16", "16:9", "1:1").forEach { r ->
-                    FilterChip(selected = aspect == r, onClick = { aspect = r }, shape = RoundedCornerShape(999.dp), label = { Text(r) })
-                }
-                listOf(12, 15, 30, 45).forEach { d ->
-                    FilterChip(selected = duration == d, onClick = { duration = d }, shape = RoundedCornerShape(999.dp), label = { Text("${d} dtk") })
-                }
-            }
-
-            HypePrimaryButton(
-                text = "Bedah Shot-by-Shot (VIDEO.md)",
-                icon = Icons.Rounded.AutoFixHigh,
-                enabled = sourceRef.isNotBlank() || notes.isNotBlank() || title.isNotBlank(),
-                modifier = Modifier.fillMaxWidth(),
-                onClick = { onAnalyze(title, sourceRef, duration, aspect, remakeStyle, notes) }
-            )
-
-            state.lastVideoMdBreakdown?.let { bd ->
-                val shots = bd.optJSONArray("shots")
-                Surface(
-                    color = Color.White.copy(alpha = 0.82f),
-                    shape = RoundedCornerShape(22.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text("Hasil Bedah VIDEO.md", fontWeight = FontWeight.Bold, color = p.pineInk)
-                            TextButton(onClick = { showRawMd = !showRawMd }) {
-                                Text(if (showRawMd) "Kartu Shot" else "Lihat VIDEO.md", color = p.pineDeep, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                            }
-                        }
-                        Text("Komposisi: ${bd.optString("made_mix")}", fontSize = 11.5.sp, color = p.pineDeep, fontWeight = FontWeight.SemiBold)
-                        Text(bd.optString("confidence_note"), fontSize = 11.sp, color = p.pineMuted)
-
-                        if (showRawMd) {
-                            Surface(color = Color(0xFF092726), shape = RoundedCornerShape(14.dp)) {
-                                Text(
-                                    bd.optString("video_md_markdown"),
-                                    color = Color(0xFFE6F4F1),
-                                    fontSize = 10.5.sp,
-                                    modifier = Modifier.padding(10.dp)
-                                )
-                            }
-                        } else if (shots != null) {
-                            for (i in 0 until shots.length()) {
-                                val s = shots.getJSONObject(i)
-                                Surface(color = p.permukaan2.copy(alpha = 0.55f), shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
-                                    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                            Text(
-                                                "Shot #${s.optInt("index")} • ${"%.1f".format(s.optDouble("start_sec"))}s–${"%.1f".format(s.optDouble("end_sec"))}s",
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 12.sp,
-                                                color = p.pineInk
-                                            )
-                                            Text(
-                                                "${s.optString("production_class")} (${s.optInt("confidence_pct")}%)",
-                                                fontSize = 10.5.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = p.accentWarm
-                                            )
-                                        }
-                                        Text(s.optString("overlay_text"), fontSize = 12.sp, color = p.pineInk)
-                                        Text("Kamera: ${s.optString("camera_motion")} • SFX: ${s.optString("sfx_cue")}", fontSize = 10.5.sp, color = p.pineMuted)
-                                    }
-                                }
-                            }
-                        }
-
-                        HypePrimaryButton(
-                            text = "Remake ke Editor Sekarang",
-                            icon = Icons.Rounded.MovieCreation,
-                            large = true,
-                            modifier = Modifier.fillMaxWidth(),
-                            onClick = { onRemake(false) }
-                        )
-                        HypeSecondaryButton(
-                            text = "Remake + Sempurnakan dengan AI",
-                            icon = Icons.Rounded.AutoAwesome,
-                            modifier = Modifier.fillMaxWidth(),
-                            onClick = { onRemake(true) }
-                        )
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(10.dp))
-        }
-    }
 }

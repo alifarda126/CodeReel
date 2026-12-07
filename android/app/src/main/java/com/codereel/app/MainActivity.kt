@@ -9,6 +9,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.Crossfade
@@ -80,9 +81,9 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+                val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
                     if (uri != null) {
-                        vm.setPickedVideoForBedah(uri.toString())
+                        vm.imitatePickedVideoDirectly(uri)
                     }
                 }
                 val fileImporter = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -91,7 +92,10 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                LaunchedEffect(state.bannerMessage, state.errorMessage) {
+                LaunchedEffect(state.bannerMessage, state.errorMessage, state.aiDrawerOpen) {
+                    // Errors while AI drawer is open are rendered prominently inside AiAssistantDrawer
+                    // instead of hidden behind the ModalBottomSheet window.
+                    if (state.aiDrawerOpen && state.errorMessage != null) return@LaunchedEffect
                     val msg = state.errorMessage ?: state.bannerMessage
                     if (msg != null) {
                         snackbarHost.showSnackbar(msg, duration = SnackbarDuration.Short)
@@ -124,7 +128,11 @@ class MainActivity : ComponentActivity() {
                                         MainTab.BERANDA -> HomeScreen(
                                             state = state,
                                             vm = vm,
-                                            onPickVideoToImitate = { videoPicker.launch("video/*") },
+                                            onPickVideoToImitate = {
+                                                videoPicker.launch(
+                                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
+                                                )
+                                            },
                                             onPickImportFile = { fileImporter.launch("*/*") }
                                         )
                                         MainTab.TEMPLATE -> TemplateScreen(state = state, vm = vm)
@@ -152,6 +160,35 @@ class MainActivity : ComponentActivity() {
                                     .navigationBarsPadding()
                                     .padding(bottom = if (state.activeProjectJson == null) 88.dp else 16.dp, start = 16.dp, end = 16.dp)
                             )
+
+                            if (state.busyMessage != null && !state.aiDrawerOpen) {
+                                Surface(
+                                    color = p.pineDeep.copy(alpha = 0.92f),
+                                    shape = androidx.compose.foundation.shape.RoundedCornerShape(999.dp),
+                                    modifier = Modifier
+                                        .align(Alignment.TopCenter)
+                                        .statusBarsPadding()
+                                        .padding(top = 12.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(16.dp),
+                                            strokeWidth = 2.dp,
+                                            color = p.accentWarm
+                                        )
+                                        Text(
+                                            state.busyMessage!!,
+                                            color = Color.White,
+                                            fontWeight = FontWeight.SemiBold,
+                                            style = MaterialTheme.typography.labelLarge
+                                        )
+                                    }
+                                }
+                            }
 
                             if (state.aiDrawerOpen) {
                                 AiAssistantDrawer(state = state, vm = vm)

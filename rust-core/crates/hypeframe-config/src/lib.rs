@@ -66,8 +66,12 @@ impl AppError {
             AppError::Timeout(_) => {
                 "Koneksi terlalu lambat dan melebihi batas waktu. Coba lagi sebentar.".to_string()
             }
-            AppError::Unauthorized(_) => {
-                "Kunci API atau autentikasi ditolak. Periksa pengaturan kunci di Setelan.".to_string()
+            AppError::Unauthorized(msg) => {
+                if msg.trim().is_empty() {
+                    "Kunci API atau autentikasi ditolak. Periksa pengaturan kunci di Setelan.".to_string()
+                } else {
+                    msg.clone()
+                }
             }
             AppError::SessionExpired => {
                 "Sesi login berakhir. Silakan masuk ulang melalui menu Setelan > Akun.".to_string()

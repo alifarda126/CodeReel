@@ -126,13 +126,271 @@ pub fn all_video_tools() -> Vec<LlmToolSpec> {
         .map(|(name, desc)| LlmToolSpec {
             name: (*name).to_string(),
             description: (*desc).to_string(),
-            parameters: serde_json::json!({
-                "type": "object",
-                "properties": {},
-                "additionalProperties": true
-            }),
+            parameters: tool_parameters_schema(name),
         })
         .collect()
+}
+
+fn tool_parameters_schema(name: &str) -> serde_json::Value {
+    let props = match name {
+        "use_skill" => serde_json::json!({
+            "id": { "type": "string", "description": "ID atau nama skill." }
+        }),
+        "list_skill_files" => serde_json::json!({
+            "skill_id": { "type": "string", "description": "ID skill." }
+        }),
+        "read_skill_file" => serde_json::json!({
+            "skill_id": { "type": "string", "description": "ID skill." },
+            "path": { "type": "string", "description": "Path berkas di dalam skill." }
+        }),
+        "import_skill_files" => serde_json::json!({
+            "skill_id": { "type": "string", "description": "ID skill tujuan." },
+            "path": { "type": "string", "description": "Nama berkas." },
+            "content": { "type": "string", "description": "Isi berkas markdown/teks." }
+        }),
+        "save_memory" => serde_json::json!({
+            "key": { "type": "string", "description": "Nama kunci memori." },
+            "value": { "type": "string", "description": "Nilai preferensi yang disimpan." }
+        }),
+        "open_project" | "resume_last_project" | "get_timeline_summary" | "snapshot"
+        | "validate_project" | "check_video_quality" | "export_motion_md"
+        | "export_video_md" | "use_brand_logo" | "get_review_notes" | "get_render_status" => serde_json::json!({
+            "project_id": { "type": "string", "description": "ID proyek opsional (default: proyek aktif)." }
+        }),
+        "create_project" => serde_json::json!({
+            "name": { "type": "string", "description": "Nama proyek video." },
+            "aspect_ratio": { "type": "string", "description": "Rasio aspek: 9:16, 16:9, 1:1, atau 4:5." },
+            "fps": { "type": "integer", "description": "Frame per detik (default 30)." },
+            "duration_sec": { "type": "integer", "description": "Durasi proyek dalam detik (default 15)." },
+            "hd": { "type": "boolean", "description": "Resolusi HD 1080p (default true)." }
+        }),
+        "set_duration" => serde_json::json!({
+            "project_id": { "type": "string", "description": "ID proyek opsional." },
+            "seconds": { "type": "number", "description": "Durasi baru dalam detik." },
+            "frames": { "type": "integer", "description": "Durasi baru dalam frame." }
+        }),
+        "set_background" => serde_json::json!({
+            "project_id": { "type": "string", "description": "ID proyek opsional." },
+            "color": { "type": "string", "description": "Warna hex latar belakang, mis. #092726." }
+        }),
+        "set_aspect_ratio" => serde_json::json!({
+            "project_id": { "type": "string", "description": "ID proyek opsional." },
+            "aspect_ratio": { "type": "string", "description": "Rasio aspek: 9:16, 16:9, 1:1, atau 4:5." },
+            "hd": { "type": "boolean", "description": "Resolusi HD (default true)." }
+        }),
+        "add_text" => serde_json::json!({
+            "project_id": { "type": "string", "description": "ID proyek opsional." },
+            "text": { "type": "string", "description": "Isi teks yang ditampilkan." },
+            "from_frame": { "type": "integer", "description": "Frame mulai (default 0)." },
+            "duration_frames": { "type": "integer", "description": "Durasi dalam frame (default 90)." },
+            "color": { "type": "string", "description": "Warna teks hex, mis. #FFFFFF." },
+            "font_family": { "type": "string", "description": "Nama font." },
+            "font_size": { "type": "number", "description": "Ukuran huruf." }
+        }),
+        "add_shape" => serde_json::json!({
+            "project_id": { "type": "string", "description": "ID proyek opsional." },
+            "shape": { "type": "string", "description": "Jenis bentuk: rect, circle, progress_bar, badge." },
+            "color": { "type": "string", "description": "Warna hex, mis. #FFC83D." },
+            "from_frame": { "type": "integer", "description": "Frame mulai (default 0)." },
+            "duration_frames": { "type": "integer", "description": "Durasi dalam frame (default 90)." }
+        }),
+        "add_image" | "add_video" | "add_audio" | "import_media" | "create_audio" => serde_json::json!({
+            "project_id": { "type": "string", "description": "ID proyek opsional." },
+            "name": { "type": "string", "description": "Nama lapisan media." },
+            "path": { "type": "string", "description": "Path lokal berkas media." },
+            "from_frame": { "type": "integer", "description": "Frame mulai." },
+            "duration_frames": { "type": "integer", "description": "Durasi dalam frame." }
+        }),
+        "update_layer" => serde_json::json!({
+            "project_id": { "type": "string", "description": "ID proyek opsional." },
+            "layer_id": { "type": "string", "description": "ID lapisan yang akan diubah." },
+            "text": { "type": "string", "description": "Teks baru (jika lapisan teks)." },
+            "color": { "type": "string", "description": "Warna hex baru." },
+            "x": { "type": "number", "description": "Posisi horizontal 0.0-1.0." },
+            "y": { "type": "number", "description": "Posisi vertikal 0.0-1.0." },
+            "scale": { "type": "number", "description": "Skala ukuran." },
+            "rotation": { "type": "number", "description": "Rotasi derajat." },
+            "opacity": { "type": "number", "description": "Opasitas 0.0-1.0." },
+            "font_size": { "type": "number", "description": "Ukuran huruf." }
+        }),
+        "move_layer" => serde_json::json!({
+            "project_id": { "type": "string", "description": "ID proyek opsional." },
+            "layer_id": { "type": "string", "description": "ID lapisan." },
+            "from_frame": { "type": "integer", "description": "Frame mulai baru." }
+        }),
+        "reorder_layer" => serde_json::json!({
+            "project_id": { "type": "string", "description": "ID proyek opsional." },
+            "layer_id": { "type": "string", "description": "ID lapisan." },
+            "z_index": { "type": "integer", "description": "Urutan tumpukan z_index." }
+        }),
+        "delete_layer" | "duplicate_layer" | "get_motion_code" => serde_json::json!({
+            "project_id": { "type": "string", "description": "ID proyek opsional." },
+            "layer_id": { "type": "string", "description": "ID lapisan." }
+        }),
+        "trim_clip" => serde_json::json!({
+            "project_id": { "type": "string", "description": "ID proyek opsional." },
+            "layer_id": { "type": "string", "description": "ID lapisan." },
+            "trim_start_frames": { "type": "integer", "description": "Potong awal dalam frame." },
+            "duration_frames": { "type": "integer", "description": "Durasi akhir dalam frame." }
+        }),
+        "split_clip" => serde_json::json!({
+            "project_id": { "type": "string", "description": "ID proyek opsional." },
+            "layer_id": { "type": "string", "description": "ID lapisan." },
+            "at_frame": { "type": "integer", "description": "Frame titik potong." }
+        }),
+        "set_speed" => serde_json::json!({
+            "project_id": { "type": "string", "description": "ID proyek opsional." },
+            "layer_id": { "type": "string", "description": "ID lapisan." },
+            "speed": { "type": "number", "description": "Kecepatan putar 0.1 - 8.0." }
+        }),
+        "set_audio_effects" => serde_json::json!({
+            "project_id": { "type": "string", "description": "ID proyek opsional." },
+            "layer_id": { "type": "string", "description": "ID lapisan audio." },
+            "volume": { "type": "number", "description": "Volume 0.0 - 2.0." },
+            "muted": { "type": "boolean", "description": "Bisukan trek audio." },
+            "fade_in_frames": { "type": "integer", "description": "Durasi fade in (frame)." },
+            "fade_out_frames": { "type": "integer", "description": "Durasi fade out (frame)." }
+        }),
+        "set_keyframe" => serde_json::json!({
+            "project_id": { "type": "string", "description": "ID proyek opsional." },
+            "layer_id": { "type": "string", "description": "ID lapisan." },
+            "frame": { "type": "integer", "description": "Nomor frame." },
+            "property": { "type": "string", "description": "Properti: x, y, scale, rotation, opacity." },
+            "value": { "type": "number", "description": "Nilai properti pada frame tersebut." },
+            "easing": { "type": "string", "description": "Kurva easing: linear, ease-in, ease-out, ease-in-out." }
+        }),
+        "clear_keyframes" => serde_json::json!({
+            "project_id": { "type": "string", "description": "ID proyek opsional." },
+            "layer_id": { "type": "string", "description": "ID lapisan." },
+            "property": { "type": "string", "description": "Nama properti opsional." }
+        }),
+        "align_layers" => serde_json::json!({
+            "project_id": { "type": "string", "description": "ID proyek opsional." },
+            "layer_ids": { "type": "array", "items": { "type": "string" }, "description": "Daftar ID lapisan." },
+            "alignment": { "type": "string", "description": "left, right, top, bottom, center." }
+        }),
+        "batch_edit" => serde_json::json!({
+            "operations": {
+                "type": "array",
+                "description": "Daftar operasi edit berurutan.",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "tool": { "type": "string", "description": "Nama alat yang dijalankan." },
+                        "args": { "type": "string", "description": "JSON string argumen untuk alat." }
+                    },
+                    "required": ["tool"]
+                }
+            }
+        }),
+        "create_motion" | "preview_motion" => serde_json::json!({
+            "project_id": { "type": "string", "description": "ID proyek opsional." },
+            "name": { "type": "string", "description": "Nama adegan motion." },
+            "code": { "type": "string", "description": "Kode animasi motion (GSAP/Three.js)." },
+            "from_frame": { "type": "integer", "description": "Frame mulai." },
+            "duration_frames": { "type": "integer", "description": "Durasi dalam frame." }
+        }),
+        "set_motion_library" => serde_json::json!({
+            "project_id": { "type": "string", "description": "ID proyek opsional." },
+            "library": { "type": "string", "description": "gsap, three, atau lottie." }
+        }),
+        "list_video_templates" => serde_json::json!({
+            "query": { "type": "string", "description": "Kata kunci pencarian template." },
+            "category": { "type": "string", "description": "Filter kategori opsional." }
+        }),
+        "get_video_template" | "get_style_guide" => serde_json::json!({
+            "id": { "type": "string", "description": "ID template atau panduan gaya." }
+        }),
+        "use_video_template" | "make_presenter_video" => serde_json::json!({
+            "template_id": { "type": "string", "description": "ID template yang dipakai." },
+            "aspect_ratio": { "type": "string", "description": "Rasio aspek: 9:16, 16:9, 1:1." },
+            "params": {
+                "type": "object",
+                "description": "Parameter remix kustom.",
+                "properties": {
+                    "title": { "type": "string", "description": "Judul utama." },
+                    "subtitle": { "type": "string", "description": "Subjudul." },
+                    "accent_color": { "type": "string", "description": "Warna aksen hex." }
+                },
+                "additionalProperties": true
+            }
+        }),
+        "generate_voiceover" => serde_json::json!({
+            "project_id": { "type": "string", "description": "ID proyek opsional." },
+            "provider": { "type": "string", "description": "google_ai_studio atau elevenlabs." },
+            "text": { "type": "string", "description": "Naskah voiceover." },
+            "voice": { "type": "string", "description": "Nama/ID suara." },
+            "style": { "type": "string", "description": "Gaya/emosi narasi." },
+            "add_to_timeline": { "type": "boolean", "description": "Langsung tambahkan ke timeline." }
+        }),
+        "generate_music_bgm" => serde_json::json!({
+            "project_id": { "type": "string", "description": "ID proyek opsional." },
+            "provider": { "type": "string", "description": "google_flow_music atau elevenlabs_sfx." },
+            "prompt": { "type": "string", "description": "Deskripsi musik atau SFX." },
+            "duration_sec": { "type": "number", "description": "Durasi dalam detik." },
+            "add_to_timeline": { "type": "boolean", "description": "Langsung tambahkan ke timeline." }
+        }),
+        "resolve_review_note" => serde_json::json!({
+            "project_id": { "type": "string", "description": "ID proyek opsional." },
+            "note_id": { "type": "string", "description": "ID catatan tinjauan." }
+        }),
+        "set_production_plan" => serde_json::json!({
+            "project_id": { "type": "string", "description": "ID proyek opsional." },
+            "title": { "type": "string", "description": "Judul rencana produksi." },
+            "summary": { "type": "string", "description": "Ringkasan rencana." },
+            "steps": { "type": "array", "items": { "type": "string" }, "description": "Langkah-langkah produksi." }
+        }),
+        "estimate_render" | "render_video" => serde_json::json!({
+            "project_id": { "type": "string", "description": "ID proyek opsional." },
+            "quality": { "type": "string", "description": "low, medium, atau high." }
+        }),
+        "search_stock_media" => serde_json::json!({
+            "source": { "type": "string", "description": "openverse, nasa, wikimedia, archive, pexels, pixabay." },
+            "query": { "type": "string", "description": "Kata kunci media." },
+            "kind": { "type": "string", "description": "image, video, atau audio." }
+        }),
+        "read_link" => serde_json::json!({
+            "url": { "type": "string", "description": "URL halaman web publik." }
+        }),
+        "search_sources" => serde_json::json!({
+            "source": { "type": "string", "description": "wikipedia, github, hackernews, v2ex." },
+            "query": { "type": "string", "description": "Kata kunci pencarian." }
+        }),
+        "add_clip_source" => serde_json::json!({
+            "url": { "type": "string", "description": "URL YouTube atau path lokal." },
+            "title": { "type": "string", "description": "Judul sumber klip." },
+            "duration_sec": { "type": "number", "description": "Durasi video dalam detik." }
+        }),
+        "get_clip_transcript" | "create_clips" => serde_json::json!({
+            "source_id": { "type": "string", "description": "ID sumber klip." }
+        }),
+        "propose_clips" => serde_json::json!({
+            "source_id": { "type": "string", "description": "ID sumber klip." },
+            "focus": { "type": "string", "description": "Topik atau momen fokus opsional." }
+        }),
+        "bedah_video_md" => serde_json::json!({
+            "title": { "type": "string", "description": "Judul video referensi." },
+            "source_ref": { "type": "string", "description": "URL atau path video." },
+            "duration_sec": { "type": "integer", "description": "Durasi dalam detik." },
+            "aspect_ratio": { "type": "string", "description": "Rasio aspek (default 9:16)." },
+            "remake_style": { "type": "string", "description": "Gaya remake: shotcraft, papercraft, storytime, dll." },
+            "notes": { "type": "string", "description": "Catatan/konteks video." },
+            "create_project": { "type": "boolean", "description": "Langsung buat proyek remake." }
+        }),
+        "propose_concepts" | "request_approval" | "preview_frame" | "preview_range"
+        | "preview_audio" | "get_job_status" | "cancel_render" | "compare_video"
+        | "view_chat_attachment" | "generate_media" => serde_json::json!({
+            "summary": { "type": "string", "description": "Ringkasan atau detail permintaan." }
+        }),
+        // Zero-arg listing/read tools
+        _ => serde_json::json!({}),
+    };
+
+    serde_json::json!({
+        "type": "object",
+        "properties": props,
+        "additionalProperties": true
+    })
 }
 
 pub struct ToolDispatcher {
@@ -545,7 +803,13 @@ impl ToolDispatcher {
                 if let Some(ops) = args.get("operations").and_then(|v| v.as_array()) {
                     for op in ops {
                         let name = op.get("tool").and_then(|v| v.as_str()).unwrap_or("");
-                        let op_args = op.get("args").cloned().unwrap_or(serde_json::json!({}));
+                        let op_args = match op.get("args") {
+                            Some(serde_json::Value::String(s)) => {
+                                serde_json::from_str(s).unwrap_or_else(|_| serde_json::json!({}))
+                            }
+                            Some(v) => v.clone(),
+                            None => serde_json::json!({}),
+                        };
                         if !name.is_empty() && name != "batch_edit" {
                             let res = Box::pin(self.dispatch_inner(name, &op_args)).await;
                             results.push(serde_json::json!({
@@ -1161,10 +1425,81 @@ impl AgentOrchestrator {
             executed.push(outcome);
         }
 
-        let mut reply_text = resp.text.clone();
+        let mut total_in_tokens = resp.input_tokens;
+        let mut total_out_tokens = resp.output_tokens;
+        let mut total_usd = resp.estimated_usd;
+        let mut reply_text = resp.text.trim().to_string();
+
+        // When tools executed cleanly (none waiting for user approval) and the model gave no final text,
+        // synthesize a concise natural reply using the tool outputs so users see real answers.
+        if !executed.is_empty()
+            && reply_text.is_empty()
+            && executed.iter().all(|e| !e.requires_approval)
+        {
+            let tool_summary: String = executed
+                .iter()
+                .map(|e| {
+                    let raw = serde_json::to_string(&e.result_json).unwrap_or_else(|_| "{}".into());
+                    let clipped: String = raw.chars().take(1200).collect();
+                    format!("- {} (ok={}): {}", e.tool_name, e.ok, clipped)
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+
+            let mut follow_history = history.clone();
+            follow_history.push(LlmMessage {
+                role: "assistant".into(),
+                content: format!(
+                    "Saya telah menjalankan alat: {}",
+                    executed
+                        .iter()
+                        .map(|e| e.tool_name.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+            });
+            follow_history.push(LlmMessage {
+                role: "user".into(),
+                content: format!(
+                    "Berikut hasil eksekusi alatnya:\n{tool_summary}\n\nBerikan jawaban ringkas dan jelas untuk pengguna berdasarkan hasil di atas."
+                ),
+            });
+
+            if let Ok(follow) = self
+                .llm
+                .chat(
+                    &settings.active_llm_provider,
+                    &settings.active_llm_model,
+                    custom_url,
+                    &sys,
+                    &follow_history,
+                    &[],
+                )
+                .await
+            {
+                total_in_tokens += follow.input_tokens;
+                total_out_tokens += follow.output_tokens;
+                total_usd += follow.estimated_usd;
+                let _ = self.db.add_budget_log(&BudgetLogRecord {
+                    id: Uuid::new_v4().to_string(),
+                    provider: follow.provider.clone(),
+                    model: follow.model.clone(),
+                    input_tokens: follow.input_tokens,
+                    output_tokens: follow.output_tokens,
+                    estimated_usd: follow.estimated_usd,
+                    created_at: Utc::now().timestamp(),
+                });
+                if !follow.text.trim().is_empty() {
+                    reply_text = follow.text.trim().to_string();
+                }
+            }
+        }
+
         if reply_text.is_empty() && !executed.is_empty() {
             let names: Vec<_> = executed.iter().map(|e| e.tool_name.as_str()).collect();
             reply_text = format!("Menjalankan alat: {}", names.join(", "));
+        } else if reply_text.is_empty() {
+            reply_text = "Permintaan diproses, tetapi model tidak mengembalikan teks balasan.".into();
         }
 
         self.db.insert_chat_message(&ChatMessageRecord {
@@ -1182,8 +1517,8 @@ impl AgentOrchestrator {
             executed_tools: executed,
             provider: resp.provider,
             model: resp.model,
-            total_tokens: resp.input_tokens + resp.output_tokens,
-            estimated_usd: resp.estimated_usd,
+            total_tokens: total_in_tokens + total_out_tokens,
+            estimated_usd: total_usd,
         })
     }
 
@@ -1329,5 +1664,37 @@ mod tests {
             .execute_tool("delete_layer", &serde_json::json!({ "layer_id": layer_id }), true)
             .await;
         assert!(del_ok.ok);
+    }
+
+    #[test]
+    fn all_video_tools_sanitize_cleanly_for_gemini() {
+        fn assert_no_forbidden_keys(val: &serde_json::Value, tool: &str) {
+            if let Some(obj) = val.as_object() {
+                assert!(
+                    !obj.contains_key("additionalProperties"),
+                    "tool {tool} leaked additionalProperties into Gemini schema"
+                );
+                if obj.get("type").and_then(|v| v.as_str()) == Some("object") {
+                    let props = obj.get("properties").and_then(|v| v.as_object());
+                    assert!(
+                        props.is_some_and(|p| !p.is_empty()),
+                        "tool {tool} has empty OBJECT schema for Gemini"
+                    );
+                }
+                for v in obj.values() {
+                    assert_no_forbidden_keys(v, tool);
+                }
+            } else if let Some(arr) = val.as_array() {
+                for v in arr {
+                    assert_no_forbidden_keys(v, tool);
+                }
+            }
+        }
+
+        for tool in all_video_tools() {
+            if let Some(clean) = hypeframe_net::llm::sanitize_gemini_schema(&tool.parameters, true) {
+                assert_no_forbidden_keys(&clean, &tool.name);
+            }
+        }
     }
 }

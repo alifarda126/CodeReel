@@ -679,15 +679,23 @@ fun HypeTemplateRunnerWebView(
     accentHex: String,
     modifier: Modifier = Modifier,
     isPlaying: Boolean = true,
-    replaySeed: Int = 0
+    replaySeed: Int = 0,
+    subtitleText: String = "",
+    presenterImageDataUrl: String? = null
 ) {
     val ctx = LocalContext.current
-    val safeTitle = titleText
+    fun escapeJs(raw: String): String = raw
         .replace("\\", "\\\\")
         .replace("'", "\\'")
         .replace("\"", "\\\"")
+        .replace("\n", "\\n")
+        .replace("\r", "")
         .replace("<", "&lt;")
         .replace(">", "&gt;")
+
+    val safeTitle = escapeJs(titleText)
+    val safeSubtitle = escapeJs(subtitleText)
+    val safeMediaUrl = presenterImageDataUrl?.replace("'", "") ?: ""
 
     // 1) Authentic 12 Studio HyperFrames (`assets/template/studio/<id>/index.html`)
     val studioPreview = remember(templateId, replaySeed) {
@@ -807,6 +815,7 @@ fun HypeTemplateRunnerWebView(
     }
 
     val engineKey = when {
+        templateId == "pr-kinetik" || templateId.startsWith("pr-") -> "presenter"
         templateId == "pc_origami_card" -> "papercraft_card"
         templateId.startsWith("pc_") -> "papercraft"
         templateId == "sc_bento_reveal" -> "shotcraft_bento"
@@ -848,9 +857,16 @@ fun HypeTemplateRunnerWebView(
           <script>
             const ENGINE = '${engineKey}';
             const TITLE = '${safeTitle}';
+            const SUBTITLE = '${safeSubtitle}';
+            const MEDIA_URL = '${safeMediaUrl}';
             const BG = '${bgHex}';
             const ACC = '${accentHex}';
             const TPL = '${templateId}';
+            let presenterImg = null;
+            if (MEDIA_URL) {
+              presenterImg = new Image();
+              presenterImg.src = MEDIA_URL;
+            }
             const c = document.getElementById('c');
             const ctx = c.getContext('2d');
             const fillEl = document.getElementById('fill');
@@ -879,7 +895,79 @@ fun HypeTemplateRunnerWebView(
               ctx.clearRect(0,0,w,h);
               ctx.fillStyle = BG; ctx.fillRect(0,0,w,h);
 
-              if (ENGINE === 'papercraft') {
+              if (ENGINE === 'presenter') {
+                // Dark futuristic tech presenter stage matching pr-kinetik (left kinetic typography + right framed presenter viewport)
+                ctx.fillStyle = '#050607'; ctx.fillRect(0, 0, w, h);
+                const g = ctx.createRadialGradient(w*0.28, h*0.52, 10, w*0.28, h*0.52, w*0.55);
+                g.addColorStop(0, 'rgba(125,178,255,0.16)'); g.addColorStop(1, 'transparent');
+                ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+
+                const intro = easeOut(Math.min(1, t / 0.75));
+                // Top HUD bar
+                ctx.fillStyle = 'rgba(233,236,239,0.52)'; ctx.font = '600 9px monospace'; ctx.textAlign = 'left';
+                ctx.fillText('Belajar ' + (TITLE || 'prompt').toLowerCase().slice(0,16), 14, 18);
+                const secInt = Math.floor(t);
+                const tc = '00:00:0' + secInt + ':00';
+                ctx.textAlign = 'right'; ctx.fillText(tc, w - 14, 18);
+
+                // Left column: PELAJARAN 01 + huge keyword + wrapped explanation + hairline
+                const leftX = 22;
+                const leftW = w * 0.50;
+                ctx.textAlign = 'left';
+                ctx.fillStyle = '#7DB2FF'; ctx.font = '700 9px monospace';
+                ctx.fillText('PELAJARAN 01', leftX, h * 0.27);
+                ctx.fillStyle = '#F8FAFC'; ctx.font = '800 ' + Math.round(Math.min(28, h*0.145)) + 'px sans-serif';
+                ctx.fillText((TITLE || 'Prompt').slice(0, 18), leftX, h * 0.44 + (1 - intro) * 10);
+
+                const sub = SUBTITLE || 'Perintah singkat yang memberi tahu AI apa yang kamu mau';
+                ctx.fillStyle = 'rgba(226,232,240,0.88)'; ctx.font = '500 10.5px sans-serif';
+                const words = sub.split(/\s+/);
+                let line = '', ly = h * 0.57;
+                for (let i = 0; i < words.length; i++) {
+                  const test = line ? (line + ' ' + words[i]) : words[i];
+                  if (ctx.measureText(test).width > leftW && line) {
+                    ctx.fillText(line, leftX, ly);
+                    line = words[i];
+                    ly += 14;
+                    if (ly > h * 0.80) break;
+                  } else { line = test; }
+                }
+                if (line && ly <= h * 0.84) ctx.fillText(line, leftX, ly);
+
+                ctx.fillStyle = 'rgba(125,178,255,0.45)';
+                ctx.fillRect(leftX, h * 0.80, leftW * 0.55 * intro, 1.8);
+
+                // Right column: Framed presenter viewport (warm silhouette OR user's real picked photo/video frame)
+                const fx = w * 0.60, fy = h * 0.14, fw = w * 0.34, fh = h * 0.74;
+                ctx.save();
+                ctx.beginPath(); ctx.roundRect(fx, fy, fw, fh, 6); ctx.clip();
+                if (presenterImg && presenterImg.complete && presenterImg.naturalWidth > 0) {
+                  const sc = Math.max(fw / presenterImg.naturalWidth, fh / presenterImg.naturalHeight);
+                  const dw = presenterImg.naturalWidth * sc, dh = presenterImg.naturalHeight * sc;
+                  ctx.drawImage(presenterImg, fx + (fw - dw) / 2, fy + (fh - dh) / 2, dw, dh);
+                } else {
+                  const sg = ctx.createLinearGradient(fx, fy, fx, fy + fh);
+                  sg.addColorStop(0, '#B94A22'); sg.addColorStop(0.55, '#E77B38'); sg.addColorStop(1, '#3A1C16');
+                  ctx.fillStyle = sg; ctx.fillRect(fx, fy, fw, fh);
+                  // Horizon glow + silhouette figure
+                  ctx.fillStyle = 'rgba(255,236,200,0.45)';
+                  ctx.fillRect(fx, fy + fh * 0.44, fw, fh * 0.12);
+                  const pcx = fx + fw * 0.5, pcy = fy + fh * 0.62;
+                  ctx.fillStyle = '#141114';
+                  ctx.beginPath(); ctx.arc(pcx, pcy - fh * 0.16, fw * 0.12, 0, Math.PI * 2); ctx.fill();
+                  ctx.beginPath(); ctx.roundRect(pcx - fw * 0.14, pcy - fh * 0.06, fw * 0.28, fh * 0.34, 8); ctx.fill();
+                }
+                ctx.restore();
+                // Corner reticle ticks around presenter box
+                ctx.strokeStyle = 'rgba(233,236,239,0.65)'; ctx.lineWidth = 1.4;
+                const b = 8;
+                ctx.beginPath();
+                ctx.moveTo(fx-3, fy+b); ctx.lineTo(fx-3, fy-3); ctx.lineTo(fx+b, fy-3);
+                ctx.moveTo(fx+fw-b, fy-3); ctx.lineTo(fx+fw+3, fy-3); ctx.lineTo(fx+fw+3, fy+b);
+                ctx.moveTo(fx-3, fy+fh-b); ctx.lineTo(fx-3, fy+fh+3); ctx.lineTo(fx+b, fy+fh+3);
+                ctx.moveTo(fx+fw-b, fy+fh+3); ctx.lineTo(fx+fw+3, fy+fh+3); ctx.lineTo(fx+fw+3, fy+fh-b);
+                ctx.stroke();
+              } else if (ENGINE === 'papercraft') {
                 // Layered matte cardstock pop-up folds with soft cast shadows & cut edges
                 ctx.fillStyle = '#EAE0CE';
                 for (let y=0; y<h; y+=14) { ctx.fillRect(0,y,w,1); }
@@ -1154,7 +1242,7 @@ fun HypeTemplateRunnerWebView(
     """.trimIndent()
 
     val (baseUrl, html) = studioPreview ?: bundledPreview ?: ("file:///android_asset/" to fallbackHtml)
-    val renderKey = "${templateId}_${safeTitle}_${accentHex}_${replaySeed}"
+    val renderKey = "${templateId}_${safeTitle}_${safeSubtitle}_${accentHex}_${safeMediaUrl.hashCode()}_${replaySeed}"
     AndroidView(
         modifier = modifier,
         factory = { wCtx ->

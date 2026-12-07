@@ -1,9 +1,14 @@
 package com.codereel.app.bridge
 
 import android.app.Application
+import android.content.Context
 import android.content.Intent
+import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.browser.customtabs.CustomTabsIntent
+import java.io.FileOutputStream
+import java.util.UUID
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.codereel.app.BuildConfig
@@ -27,6 +32,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import uniffi.codereel_ffi.FfiEngineConfig
+import uniffi.codereel_ffi.FfiException
 import uniffi.codereel_ffi.FfiMcpStatus
 import uniffi.codereel_ffi.FfiProjectSummary
 import uniffi.codereel_ffi.HypeFrameEngine
@@ -84,6 +90,15 @@ data class AppUiState(
         "Ketik perintah (mis. `uname -a`, `ls -la`, `env`) atau aktifkan Server MCP Lokal."
     ),
     val aiDrawerOpen: Boolean = false,
+    val preferredAiAgent: String = "gemini",
+    val aiDrawerView: String = "pilih",
+    val agentInstalling: String? = null,
+    val agentInstallLogs: List<String> = emptyList(),
+    val agentInstallError: String? = null,
+    val agentSessionRunning: Boolean = false,
+    val agentActiveName: String? = null,
+    val agentConsoleLines: List<String> = emptyList(),
+    val agentLastAuthUrl: String? = null,
     val lastVideoMdBreakdown: JSONObject? = null,
     val pickedVideoUriForBedah: String? = null,
     val busyMessage: String? = null,
@@ -100,9 +115,17 @@ class HypeFrameViewModel(application: Application) : AndroidViewModel(applicatio
     private lateinit var engine: HypeFrameEngine
     private val encoder = HardwareVideoEncoder(application)
     val prootManager = ProotLinuxManager(application)
+    private val prefs = application.getSharedPreferences("codereel_prefs", Context.MODE_PRIVATE)
     private var playbackJob: Job? = null
+    private var agentSessionJob: Job? = null
+    @Volatile
+    private var lastOpenedAuthUrl: String = ""
+    @Volatile
+    private var lastOpenedAuthMs: Long = 0L
 
     init {
+        val savedAgent = prefs.getString("preferred_ai_agent", "gemini") ?: "gemini"
+        _state.update { it.copy(preferredAiAgent = savedAgent) }
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
                 val app = getApplication<Application>()
@@ -229,14 +252,218 @@ class HypeFrameViewModel(application: Application) : AndroidViewModel(applicatio
         return false
     }
 
-    fun setAiDrawerOpen(open: Boolean) {
-        _state.update { it.copy(aiDrawerOpen = open) }
+    fun setAiDrawerOpen(open: Boolean, initialView: String? = null) {
+        _state.update { cur ->
+            val nextView = when {
+                !open -> cur.aiDrawerView
+                initialView != null -> initialView
+                cur.agentInstalling != null -> cur.agentInstalling
+                cur.agentSessionRunning && cur.agentActiveName != null -> cur.agentActiveName
+                else -> "pilih"
+            }
+            cur.copy(aiDrawerOpen = open, aiDrawerView = nextView)
+        }
         if (open) {
             viewModelScope.launch(Dispatchers.IO) {
                 val pid = _state.value.activeProjectJson?.optString("id") ?: "home"
                 val msgs = runCatching { parseJsonArray(engine.listChatMessagesJson(pid)) }.getOrDefault(emptyList())
-                _state.update { it.copy(chatMessages = msgs) }
+                val proot = prootManager.inspectStatus()
+                val mcp = runCatching { engine.getLocalMcpStatus() }.getOrDefault(_state.value.mcpStatus)
+                _state.update { it.copy(chatMessages = msgs, prootStatus = proot, mcpStatus = mcp) }
             }
+        }
+    }
+
+    fun selectAiAgent(agentId: String) {
+        if (agentId != "pilih") {
+            prefs.edit().putString("preferred_ai_agent", agentId).apply()
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val proot = prootManager.inspectStatus()
+            _state.update { cur ->
+                cur.copy(
+                    aiDrawerView = agentId,
+                    preferredAiAgent = if (agentId != "pilih") agentId else cur.preferredAiAgent,
+                    prootStatus = proot,
+                    agentInstallError = null
+                )
+            }
+        }
+    }
+
+    fun installCliAgent(agentId: String) {
+        if (_state.value.agentInstalling != null) return
+        val label = when (agentId) {
+            "claude" -> "Claude Code"
+            "codex" -> "Codex"
+            else -> "Gemini"
+        }
+        _state.update {
+            it.copy(
+                aiDrawerView = agentId,
+                agentInstalling = agentId,
+                agentInstallError = null,
+                agentInstallLogs = listOf("Memulai pemasangan $label di Linux Mini...")
+            )
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val app = getApplication<Application>()
+            // Ensure local Rust MCP server is live so the newly installed CLI auto-connects to CodeReel's 80 tools!
+            var mcp = runCatching { engine.getLocalMcpStatus() }.getOrDefault(_state.value.mcpStatus)
+            if (!mcp.running) {
+                mcp = runCatching { engine.startLocalMcpServerWithLan(_state.value.mcpAllowLan) }.getOrDefault(mcp)
+            }
+            KeepAliveForegroundService.start(
+                app,
+                "Memasang $label",
+                "Mengunduh Linux Mini & CLI $label untuk CodeReel..."
+            )
+            val result = prootManager.installAgent(
+                agentId = agentId,
+                mcpPort = mcp.port.toInt(),
+                mcpToken = mcp.token
+            ) { logLine ->
+                _state.update { cur ->
+                    cur.copy(agentInstallLogs = (cur.agentInstallLogs + logLine).takeLast(80))
+                }
+            }
+            val updatedProot = prootManager.inspectStatus()
+            val updatedMcp = runCatching { engine.getLocalMcpStatus() }.getOrDefault(mcp)
+            if (!updatedMcp.running) {
+                KeepAliveForegroundService.stop(app)
+            }
+            result.onSuccess {
+                prefs.edit().putString("preferred_ai_agent", agentId).apply()
+                _state.update { cur ->
+                    cur.copy(
+                        agentInstalling = null,
+                        preferredAiAgent = agentId,
+                        prootStatus = updatedProot,
+                        mcpStatus = updatedMcp,
+                        agentInstallError = null,
+                        bannerMessage = "$label berhasil dipasang! Ketuk 'Mulai & Login Akun' untuk masuk."
+                    )
+                }
+            }.onFailure { err ->
+                _state.update { cur ->
+                    cur.copy(
+                        agentInstalling = null,
+                        prootStatus = updatedProot,
+                        mcpStatus = updatedMcp,
+                        agentInstallError = err.message ?: "Pemasangan $label gagal."
+                    )
+                }
+            }
+        }
+    }
+
+    fun launchCliAgent(
+        agentId: String,
+        initialPrompt: String? = null,
+        onOpenBrowserUrl: (String) -> Unit
+    ) {
+        agentSessionJob?.cancel()
+        val label = when (agentId) {
+            "claude" -> "Claude Code"
+            "codex" -> "Codex"
+            else -> "Gemini"
+        }
+        val header = if (initialPrompt.isNullOrBlank()) {
+            "Menjalankan $label (terhubung ke MCP CodeReel)... Jika diminta login akun, browser akan terbuka otomatis."
+        } else {
+            "$ $label: $initialPrompt"
+        }
+        _state.update {
+            it.copy(
+                agentSessionRunning = true,
+                agentActiveName = agentId,
+                agentLastAuthUrl = null,
+                agentConsoleLines = (it.agentConsoleLines + header).takeLast(180)
+            )
+        }
+        agentSessionJob = viewModelScope.launch(Dispatchers.IO) {
+            val app = getApplication<Application>()
+            var mcp = runCatching { engine.getLocalMcpStatus() }.getOrDefault(_state.value.mcpStatus)
+            if (!mcp.running) {
+                mcp = runCatching { engine.startLocalMcpServerWithLan(_state.value.mcpAllowLan) }.getOrDefault(mcp)
+            }
+            if (mcp.running) {
+                prootManager.writeMcpBridgeFiles(mcp.port.toInt(), mcp.token)
+            }
+            KeepAliveForegroundService.start(
+                app,
+                "$label & CodeReel MCP Aktif",
+                "Menjaga sesi login akun & sambungan 80 alat edit video tetap hidup."
+            )
+            _state.update { it.copy(mcpStatus = mcp, prootStatus = prootManager.inspectStatus()) }
+
+            prootManager.startInteractiveAgent(
+                agentId = agentId,
+                initialPrompt = initialPrompt,
+                onLine = { line ->
+                    if (line.isNotBlank()) {
+                        _state.update { cur ->
+                            cur.copy(agentConsoleLines = (cur.agentConsoleLines + line).takeLast(220))
+                        }
+                    }
+                },
+                onOpenUrl = { url ->
+                    val now = System.currentTimeMillis()
+                    if (url != lastOpenedAuthUrl || now - lastOpenedAuthMs > 5000L) {
+                        lastOpenedAuthUrl = url
+                        lastOpenedAuthMs = now
+                        _state.update { cur ->
+                            cur.copy(
+                                agentLastAuthUrl = url,
+                                agentConsoleLines = (cur.agentConsoleLines + "[Login Browser] Membuka $url").takeLast(220)
+                            )
+                        }
+                        viewModelScope.launch(Dispatchers.Main) {
+                            onOpenBrowserUrl(url)
+                        }
+                    }
+                },
+                onExit = { code ->
+                    val projects = runCatching { engine.listProjects() }.getOrDefault(_state.value.projects)
+                    val activeId = _state.value.activeProjectJson?.optString("id")
+                    val refreshed = activeId?.let { runCatching { JSONObject(engine.getProjectJson(it)) }.getOrNull() }
+                    _state.update { cur ->
+                        cur.copy(
+                            agentSessionRunning = false,
+                            projects = projects,
+                            activeProjectJson = refreshed ?: cur.activeProjectJson,
+                            agentConsoleLines = (cur.agentConsoleLines + "[Sesi $label selesai • kode $code]").takeLast(220)
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun sendCliAgentInput(text: String) {
+        val clean = text.trim()
+        if (clean.isEmpty()) return
+        _state.update { cur ->
+            cur.copy(agentConsoleLines = (cur.agentConsoleLines + "> $clean").takeLast(220))
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val sent = prootManager.sendAgentInput(clean)
+            if (!sent) {
+                _state.update { cur ->
+                    cur.copy(agentConsoleLines = (cur.agentConsoleLines + "[Info] Sesi belum aktif. Ketuk 'Mulai & Login Akun' dulu.").takeLast(220))
+                }
+            }
+        }
+    }
+
+    fun stopCliAgent() {
+        agentSessionJob?.cancel()
+        prootManager.stopInteractiveAgent()
+        _state.update {
+            it.copy(
+                agentSessionRunning = false,
+                agentConsoleLines = (it.agentConsoleLines + "[Sesi dihentikan oleh pengguna]").takeLast(220)
+            )
         }
     }
 
@@ -277,7 +504,8 @@ class HypeFrameViewModel(application: Application) : AndroidViewModel(applicatio
                         canUndo = false,
                         canRedo = false,
                         chatMessages = chat,
-                        aiDrawerOpen = !openAiPrompt.isNullOrBlank()
+                        aiDrawerOpen = !openAiPrompt.isNullOrBlank(),
+                        aiDrawerView = if (!openAiPrompt.isNullOrBlank()) "kunci" else it.aiDrawerView
                     )
                 }
                 if (!openAiPrompt.isNullOrBlank()) {
@@ -447,6 +675,243 @@ class HypeFrameViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun setPickedVideoForBedah(uri: String?) {
         _state.update { it.copy(pickedVideoUriForBedah = uri) }
+    }
+
+    /**
+     * Direct 1-tap `Bedah video` workflow (matching HypeFrame's `Tiru video`):
+     * Reads real dimensions, rotation-corrected aspect ratio, and duration from the picked video,
+     * copies it locally, generates an automatic `VIDEO.md` shot breakdown (`remake_style = "auto"`,
+     * zero style picker!), builds the matching Editor timeline with the reference clip attached,
+     * and opens the Editor ready for instant recreation.
+     */
+    fun imitatePickedVideoDirectly(uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _state.update { it.copy(busyMessage = "Membaca video referensi & menyusun bedah otomatis...") }
+            runCatching {
+                val app = getApplication<Application>()
+                val displayName = resolveDisplayName(app, uri)
+                    ?.substringBeforeLast('.')
+                    ?.take(48)
+                    ?.ifBlank { null }
+                    ?: "Tiru Video"
+
+                val refDir = File(app.filesDir, "bedah_refs").apply { mkdirs() }
+                val outFile = File(refDir, "ref_${UUID.randomUUID().toString().take(8)}.mp4")
+                app.contentResolver.openInputStream(uri)?.use { inp ->
+                    FileOutputStream(outFile).use { out -> inp.copyTo(out) }
+                } ?: throw IllegalStateException("Tidak bisa membaca berkas video yang dipilih.")
+
+                var rawW = 1080
+                var rawH = 1920
+                var rot = 0
+                var durationMs = 15_000L
+                val mmr = MediaMetadataRetriever()
+                try {
+                    mmr.setDataSource(outFile.absolutePath)
+                    rawW = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 1080
+                    rawH = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 1920
+                    rot = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+                    durationMs = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 15_000L
+                } finally {
+                    runCatching { mmr.release() }
+                }
+
+                val realW = if (rot == 90 || rot == 270) rawH else rawW
+                val realH = if (rot == 90 || rot == 270) rawW else rawH
+                val ratio = if (realH > 0) realW.toFloat() / realH.toFloat() else 0.5625f
+                val aspectRatio = when {
+                    ratio < 0.72f -> "9:16"
+                    ratio < 0.90f -> "4:5"
+                    ratio <= 1.15f -> "1:1"
+                    else -> "16:9"
+                }
+                val durationSec = ((durationMs + 500L) / 1000L).toInt().coerceIn(4, 180)
+                val autoNotes = "Meniru video referensi asli secara otomatis (${realW}x${realH}, $aspectRatio, ${durationSec} detik). Pertahankan ritme, struktur adegan, transisi, dan gaya visual sesuai video sumber tanpa memilih style manual."
+
+                val bdRaw = engine.analyzeVideoMdJson(
+                    displayName,
+                    outFile.absolutePath,
+                    durationSec.toUInt(),
+                    aspectRatio,
+                    "auto",
+                    autoNotes
+                )
+                val bdObj = JSONObject(bdRaw)
+                val proj = JSONObject(engine.createProjectFromVideoMdJson(bdRaw))
+                val pid = proj.getString("id")
+                val totalFrames = proj.optInt("duration_frames", durationSec * 30).coerceAtLeast(30)
+
+                // Attach the uploaded reference video directly onto the timeline for immediate visual reference
+                val addMediaPayload = JSONObject().apply {
+                    put("kind", "video")
+                    put("name", "Video Referensi • $displayName")
+                    put("path", outFile.absolutePath)
+                    put("from_frame", 0)
+                    put("duration_frames", totalFrames)
+                    put("source", "bedah_video")
+                }
+                runCatching { engine.mutateProjectTimeline(pid, "add_media", addMediaPayload.toString()) }
+
+                val refreshedProj = JSONObject(engine.getProjectJson(pid))
+                val chat = parseJsonArray(engine.listChatMessagesJson(pid))
+                val projects = engine.listProjects()
+                val preferred = _state.value.preferredAiAgent
+
+                _state.update {
+                    it.copy(
+                        busyMessage = null,
+                        pickedVideoUriForBedah = null,
+                        lastVideoMdBreakdown = bdObj,
+                        projects = projects,
+                        activeProjectJson = refreshedProj,
+                        currentFrame = 0,
+                        selectedLayerId = null,
+                        chatMessages = chat,
+                        aiDrawerOpen = true,
+                        aiDrawerView = preferred,
+                        bannerMessage = "Video dibedah otomatis (${realW}×${realH} • $aspectRatio • ${durationSec} dtk). Siap ditiru!"
+                    )
+                }
+
+                // If built-in API Key / 9Router is active and configured, auto-send the imitation prompt!
+                if (preferred == "kunci") {
+                    val md = bdObj.optString("video_md_markdown")
+                    if (md.isNotBlank()) {
+                        sendAiMessage("Tiru video referensi '$displayName' (${realW}x${realH}, $aspectRatio, ${durationSec} detik) secara otomatis berdasarkan struktur VIDEO.md ini dan sesuaikan layer timeline agar semirip mungkin dengan video aslinya:\n\n$md")
+                    }
+                }
+            }.onFailure { err ->
+                _state.update { it.copy(busyMessage = null, pickedVideoUriForBedah = null) }
+                postError(err)
+            }
+        }
+    }
+
+    /**
+     * Builds a complete multi-section Presenter Teknologi (`pr-kinetik`) project matching
+     * the interactive Presenter template sheet (optional photo/video + 4 toggleable sections
+     * with per-section extra reading time).
+     */
+    fun createPresenterProject(
+        title: String,
+        mediaUri: Uri?,
+        mediaIsVideo: Boolean,
+        sections: List<JSONObject>,
+        aspectRatio: String = "16:9"
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _state.update { it.copy(busyMessage = "Menyusun proyek Presenter teknologi...") }
+            runCatching {
+                val app = getApplication<Application>()
+                val enabled = sections.filter { it.optBoolean("enabled", true) }
+                val totalSec = enabled.sumOf { it.optInt("duration_sec", 8) }.coerceAtLeast(8)
+                val fps = 30
+                val cleanTitle = title.trim().ifBlank { "Presenter teknologi" }
+
+                val createdStr = engine.createProject(cleanTitle, aspectRatio, fps.toUInt(), totalSec.toUInt(), true)
+                val pid = JSONObject(createdStr).getString("id")
+
+                // Dark studio presenter backdrop matching pr-kinetik palette
+                runCatching {
+                    engine.mutateProjectTimeline(
+                        pid,
+                        "set_background",
+                        JSONObject().put("color", "#050607").toString()
+                    )
+                }
+
+                // Copy & attach presenter photo or video if chosen
+                if (mediaUri != null) {
+                    val dir = File(app.filesDir, "presenter_media").apply { mkdirs() }
+                    val ext = if (mediaIsVideo) "mp4" else "jpg"
+                    val dest = File(dir, "presenter_${UUID.randomUUID().toString().take(8)}.$ext")
+                    app.contentResolver.openInputStream(mediaUri)?.use { inp ->
+                        FileOutputStream(dest).use { out -> inp.copyTo(out) }
+                    }
+                    val mediaPayload = JSONObject().apply {
+                        put("kind", if (mediaIsVideo) "video" else "image")
+                        put("name", "Presenter")
+                        put("path", dest.absolutePath)
+                        put("from_frame", 0)
+                        put("duration_frames", totalSec * fps)
+                        put("source", "presenter")
+                    }
+                    runCatching { engine.mutateProjectTimeline(pid, "add_media", mediaPayload.toString()) }
+                }
+
+                // Place timed kinetic typography & accent bar layers for every enabled section
+                var cursorFrame = 0
+                enabled.forEachIndexed { idx, sec ->
+                    val durFrames = (sec.optInt("duration_sec", 8).coerceAtLeast(3)) * fps
+                    val heading = sec.optString("heading").ifBlank { sec.optString("label", "Bagian ${idx + 1}") }
+                    val body = sec.optString("body")
+
+                    val labelPayload = JSONObject().apply {
+                        put("text", "PELAJARAN 0${idx + 1} • ${sec.optString("label", "").uppercase()}")
+                        put("from_frame", cursorFrame)
+                        put("duration_frames", durFrames)
+                        put("color", "#7DB2FF")
+                        put("font_size", 26.0)
+                    }
+                    runCatching { engine.mutateProjectTimeline(pid, "add_text", labelPayload.toString()) }
+
+                    val headingPayload = JSONObject().apply {
+                        put("text", heading)
+                        put("from_frame", cursorFrame + 4)
+                        put("duration_frames", (durFrames - 4).coerceAtLeast(30))
+                        put("color", "#E9ECEF")
+                        put("font_size", 64.0)
+                    }
+                    runCatching { engine.mutateProjectTimeline(pid, "add_text", headingPayload.toString()) }
+
+                    if (body.isNotBlank()) {
+                        val bodyPayload = JSONObject().apply {
+                            put("text", body)
+                            put("from_frame", cursorFrame + 12)
+                            put("duration_frames", (durFrames - 12).coerceAtLeast(30))
+                            put("color", "#CBD5E1")
+                            put("font_size", 32.0)
+                        }
+                        runCatching { engine.mutateProjectTimeline(pid, "add_text", bodyPayload.toString()) }
+                    }
+
+                    val accentPayload = JSONObject().apply {
+                        put("shape", "rect")
+                        put("color", if (idx % 2 == 0) "#F5B92E" else "#7DB2FF")
+                        put("from_frame", cursorFrame)
+                        put("duration_frames", durFrames)
+                    }
+                    runCatching { engine.mutateProjectTimeline(pid, "add_shape", accentPayload.toString()) }
+
+                    cursorFrame += durFrames
+                }
+
+                val refreshedProj = JSONObject(engine.getProjectJson(pid))
+                val chat = parseJsonArray(engine.listChatMessagesJson(pid))
+                _state.update {
+                    it.copy(
+                        busyMessage = null,
+                        projects = engine.listProjects(),
+                        activeProjectJson = refreshedProj,
+                        currentFrame = 0,
+                        selectedLayerId = null,
+                        chatMessages = chat,
+                        bannerMessage = "Proyek Presenter ($totalSec dtk • ${enabled.size} bagian) siap di Editor!"
+                    )
+                }
+            }.onFailure { err ->
+                _state.update { it.copy(busyMessage = null) }
+                postError(err)
+            }
+        }
+    }
+
+    private fun resolveDisplayName(context: Context, uri: Uri): String? {
+        return runCatching {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0) else null
+            }
+        }.getOrNull()
     }
 
     fun clearVideoMdBreakdown() {
@@ -633,11 +1098,28 @@ class HypeFrameViewModel(application: Application) : AndroidViewModel(applicatio
     // ==================== AI CHAT, STOCK, SKILLS, BRAND, KEYS ====================
 
     fun sendAiMessage(text: String) {
+        val clean = text.trim()
+        if (clean.isEmpty()) return
         val pid = _state.value.activeProjectJson?.optString("id") ?: "home"
+        val optimisticMsg = JSONObject().apply {
+            put("id", "pending-${System.currentTimeMillis()}")
+            put("project_id", pid)
+            put("role", "user")
+            put("content", clean)
+            put("tool_calls_json", "[]")
+            put("attachments_json", "[]")
+            put("created_at", System.currentTimeMillis() / 1000L)
+        }
+        _state.update {
+            it.copy(
+                chatMessages = it.chatMessages + optimisticMsg,
+                errorMessage = null,
+                busyMessage = "Asisten AI sedang memproses..."
+            )
+        }
         viewModelScope.launch(Dispatchers.IO) {
-            _state.update { it.copy(busyMessage = "Asisten AI sedang memproses...") }
             runCatching {
-                engine.sendAiChat(pid, text)
+                engine.sendAiChat(pid, clean)
                 val msgs = parseJsonArray(engine.listChatMessagesJson(pid))
                 val budget = JSONObject(engine.getBudgetSummaryJson())
                 val projects = engine.listProjects()
@@ -652,7 +1134,13 @@ class HypeFrameViewModel(application: Application) : AndroidViewModel(applicatio
                     )
                 }
             }.onFailure { err ->
-                _state.update { it.copy(busyMessage = null) }
+                val persistedMsgs = runCatching { parseJsonArray(engine.listChatMessagesJson(pid)) }.getOrNull()
+                _state.update {
+                    it.copy(
+                        chatMessages = persistedMsgs ?: it.chatMessages,
+                        busyMessage = null
+                    )
+                }
                 postError(err)
             }
         }
@@ -1211,7 +1699,11 @@ class HypeFrameViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     private fun postError(err: Throwable) {
-        _state.update { it.copy(errorMessage = err.message ?: "Terjadi kesalahan tidak dikenal.") }
+        val clean = when (err) {
+            is FfiException.App -> err.detail.ifBlank { err.message ?: "Terjadi kesalahan." }
+            else -> err.message ?: "Terjadi kesalahan tidak dikenal."
+        }
+        _state.update { it.copy(errorMessage = clean) }
     }
 
     private fun parseJsonArray(raw: String): List<JSONObject> {
@@ -1221,6 +1713,8 @@ class HypeFrameViewModel(application: Application) : AndroidViewModel(applicatio
 
     override fun onCleared() {
         stopPlayback()
+        agentSessionJob?.cancel()
+        prootManager.stopInteractiveAgent()
         runCatching { engine.stopLocalMcpServer() }
         super.onCleared()
     }
