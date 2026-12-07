@@ -157,9 +157,7 @@ object TarExtractor {
             when (typeFlag) {
                 '5' -> {
                     outFile.mkdirs()
-                    if (mode > 0) {
-                        runCatching { fsOps.chmod(outFile.absolutePath, (mode and 0xFFF) or 0x1C0) }
-                    }
+                    runCatching { fsOps.chmod(outFile.absolutePath, (mode and 0x1FF) or 0x1C0) }
                     count++
                 }
                 '2' -> {
@@ -203,7 +201,7 @@ object TarExtractor {
                             rem -= n
                         }
                     }
-                    val perm = if (mode > 0) (mode and 0xFFF) or 0x180 else 0x1A4
+                    val perm = (mode and 0x1FF) or 0x180
                     val chmodOk = runCatching {
                         fsOps.chmod(outFile.absolutePath, perm)
                         true
@@ -564,9 +562,8 @@ class ProotLinuxManager(private val context: Context) {
 
         exportAndroidCaCerts(onLog)
         prepareBaseLinuxFiles(onLog)
-        probeProotFlags(onLog)
         File(rootfsDir, ".siap-v2").writeText("ubuntu-24.04\n")
-        onLog("Linux Mini Ubuntu 24.04 terverifikasi dan siap dipakai!")
+        onLog("Linux Mini Ubuntu 24.04 terpasang! Memeriksa kompatibilitas PRoot...")
     }
 
     private fun installGeminiAgy(isX64: Boolean, onLog: (String) -> Unit) {
@@ -822,8 +819,14 @@ class ProotLinuxManager(private val context: Context) {
         }
         disableSeccomp = null
         useLink2Symlink = null
-        val tail = lastOut.lines().filter { it.isNotBlank() }.takeLast(4).joinToString(" | ")
-        throw IllegalStateException("Linux Mini tidak bisa dijalankan di HP ini (kode $lastCode): $tail")
+        val nonBlank = lastOut.lines().filter { it.isNotBlank() }
+        val summary = if (nonBlank.size <= 6) {
+            nonBlank.joinToString(" | ")
+        } else {
+            (nonBlank.take(2) + nonBlank.takeLast(3)).joinToString(" | ")
+        }
+        val diag = "abi=${Build.SUPPORTED_ABIS.firstOrNull()}, sdk=${Build.VERSION.SDK_INT}, bashExec=${File(rootfsDir, "usr/bin/bash").canExecute()}"
+        throw IllegalStateException("Linux Mini tidak bisa dijalankan di HP ini (kode $lastCode, $diag): $summary")
     }
 
     private fun buildProotProcess(
@@ -870,6 +873,7 @@ class ProotLinuxManager(private val context: Context) {
         cmd.add(shellCommand)
 
         return ProcessBuilder(cmd).apply {
+            directory(linuxRoot)
             redirectErrorStream(true)
             val env = environment()
             env.clear()

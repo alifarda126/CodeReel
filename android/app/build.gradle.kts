@@ -74,6 +74,10 @@ android {
 
     buildTypes {
         release {
+            // Personal self-hosted sideloaded APK (not Play Store): keep debuggable=true matching
+            // HypeFrame-0.34 so Android Zygote keeps PR_SET_DUMPABLE=1 and PRoot ptrace(PEEKDATA)
+            // succeeds on hardened OEM ARM64 Android 14-16 kernels (HyperOS/MIUI/ColorOS/OneUI).
+            isDebuggable = true
             isMinifyEnabled = false
             signingConfigs.findByName("release")?.let { signingConfig = it }
             proguardFiles(

@@ -682,7 +682,14 @@ private fun ColumnScope.CliAgentView(
             OutlinedTextField(
                 value = promptInput,
                 onValueChange = { promptInput = it },
-                placeholder = { Text("Minta ${desc.name} edit video...") },
+                placeholder = {
+                    Text(
+                        if (isRunningThis && state.agentLastAuthUrl != null)
+                            "Tempel kode/URL login atau ketik perintah..."
+                        else
+                            "Minta ${desc.name} edit video..."
+                    )
+                },
                 shape = RoundedCornerShape(24.dp),
                 modifier = Modifier.weight(1f),
                 maxLines = 3,

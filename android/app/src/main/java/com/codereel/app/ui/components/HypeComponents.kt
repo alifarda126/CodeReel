@@ -1242,6 +1242,10 @@ fun HypeTemplateRunnerWebView(
     """.trimIndent()
 
     val (baseUrl, html) = studioPreview ?: bundledPreview ?: ("file:///android_asset/" to fallbackHtml)
+    val parsedBgInt = remember(templateId, bgHex) {
+        val hex = if (templateId == "pr-kinetik" || templateId.startsWith("pr-")) "#050607" else bgHex
+        runCatching { android.graphics.Color.parseColor(hex) }.getOrDefault(0xFF091A19.toInt())
+    }
     val renderKey = "${templateId}_${safeTitle}_${safeSubtitle}_${accentHex}_${safeMediaUrl.hashCode()}_${replaySeed}"
     AndroidView(
         modifier = modifier,
@@ -1251,7 +1255,11 @@ fun HypeTemplateRunnerWebView(
                     android.view.ViewGroup.LayoutParams.MATCH_PARENT,
                     android.view.ViewGroup.LayoutParams.MATCH_PARENT
                 )
-                setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                // Software layer ensures Chromium HTML5 Canvas blits reliably inside Material 3 ModalBottomSheet Dialog windows
+                setLayerType(android.view.View.LAYER_TYPE_SOFTWARE, null)
+                setBackgroundColor(parsedBgInt)
+                webViewClient = android.webkit.WebViewClient()
+                webChromeClient = android.webkit.WebChromeClient()
                 settings.javaScriptEnabled = true
                 settings.allowFileAccess = true
                 settings.allowFileAccessFromFileURLs = true
@@ -1263,6 +1271,7 @@ fun HypeTemplateRunnerWebView(
             }
         },
         update = { web ->
+            web.setBackgroundColor(parsedBgInt)
             if (web.tag != renderKey) {
                 web.tag = renderKey
                 web.loadDataWithBaseURL(baseUrl, html, "text/html", "utf-8", null)
