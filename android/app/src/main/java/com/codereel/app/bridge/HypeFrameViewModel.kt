@@ -360,6 +360,7 @@ class HypeFrameViewModel(application: Application) : AndroidViewModel(applicatio
     fun launchCliAgent(
         agentId: String,
         initialPrompt: String? = null,
+        loginMode: Boolean = false,
         onOpenBrowserUrl: (String) -> Unit
     ) {
         agentSessionJob?.cancel()
@@ -400,6 +401,7 @@ class HypeFrameViewModel(application: Application) : AndroidViewModel(applicatio
             prootManager.startInteractiveAgent(
                 agentId = agentId,
                 initialPrompt = initialPrompt,
+                loginMode = loginMode,
                 onLine = { line ->
                     if (line.isNotBlank()) {
                         _state.update { cur ->
@@ -437,6 +439,23 @@ class HypeFrameViewModel(application: Application) : AndroidViewModel(applicatio
                     }
                 }
             )
+        }
+    }
+
+    fun resetLinuxMini() {
+        viewModelScope.launch(Dispatchers.IO) {
+            prootManager.resetLinuxEnvironment()
+            _state.update {
+                it.copy(
+                    prootStatus = prootManager.inspectStatus(),
+                    agentInstalling = null,
+                    agentInstallError = null,
+                    agentInstallLogs = listOf("Linux Mini dibersihkan. Ketuk tombol Pasang untuk mengunduh ulang secara bersih."),
+                    agentConsoleLines = emptyList(),
+                    agentSessionRunning = false,
+                    bannerMessage = "Linux Mini direset bersih."
+                )
+            }
         }
     }
 
@@ -839,8 +858,31 @@ class HypeFrameViewModel(application: Application) : AndroidViewModel(applicatio
                     runCatching { engine.mutateProjectTimeline(pid, "add_media", mediaPayload.toString()) }
                 }
 
-                // Place timed kinetic typography & accent bar layers for every enabled section
+                // Place timed kinetic typography & accent bar layers with non-overlapping Y coordinates
                 var cursorFrame = 0
+                fun patchLastLayer(y: Double, x: Double = 0.5, w: Double = 0.84, h: Double = 0.16) {
+                    val snap = runCatching { JSONObject(engine.getProjectJson(pid)) }.getOrNull() ?: return
+                    val arr = snap.optJSONArray("layers") ?: return
+                    if (arr.length() == 0) return
+                    val lid = arr.getJSONObject(arr.length() - 1).optString("id")
+                    if (lid.isBlank()) return
+                    val patch = JSONObject().apply {
+                        put("layer_id", lid)
+                        put("x", x)
+                        put("y", y)
+                        put("width", w)
+                        put("height", h)
+                    }
+                    runCatching { engine.mutateProjectTimeline(pid, "update_layer", patch.toString()) }
+                }
+
+                if (mediaUri != null) {
+                    patchLastLayer(y = 0.50, x = 0.76, w = 0.36, h = 0.72)
+                }
+
+                val textX = if (mediaUri != null) 0.32 else 0.50
+                val textW = if (mediaUri != null) 0.52 else 0.84
+
                 enabled.forEachIndexed { idx, sec ->
                     val durFrames = (sec.optInt("duration_sec", 8).coerceAtLeast(3)) * fps
                     val heading = sec.optString("heading").ifBlank { sec.optString("label", "Bagian ${idx + 1}") }
@@ -854,15 +896,17 @@ class HypeFrameViewModel(application: Application) : AndroidViewModel(applicatio
                         put("font_size", 26.0)
                     }
                     runCatching { engine.mutateProjectTimeline(pid, "add_text", labelPayload.toString()) }
+                    patchLastLayer(y = 0.22, x = textX, w = textW, h = 0.08)
 
                     val headingPayload = JSONObject().apply {
                         put("text", heading)
                         put("from_frame", cursorFrame + 4)
                         put("duration_frames", (durFrames - 4).coerceAtLeast(30))
                         put("color", "#E9ECEF")
-                        put("font_size", 64.0)
+                        put("font_size", 60.0)
                     }
                     runCatching { engine.mutateProjectTimeline(pid, "add_text", headingPayload.toString()) }
+                    patchLastLayer(y = 0.40, x = textX, w = textW, h = 0.16)
 
                     if (body.isNotBlank()) {
                         val bodyPayload = JSONObject().apply {
@@ -870,9 +914,10 @@ class HypeFrameViewModel(application: Application) : AndroidViewModel(applicatio
                             put("from_frame", cursorFrame + 12)
                             put("duration_frames", (durFrames - 12).coerceAtLeast(30))
                             put("color", "#CBD5E1")
-                            put("font_size", 32.0)
+                            put("font_size", 30.0)
                         }
                         runCatching { engine.mutateProjectTimeline(pid, "add_text", bodyPayload.toString()) }
+                        patchLastLayer(y = 0.62, x = textX, w = textW, h = 0.22)
                     }
 
                     val accentPayload = JSONObject().apply {
@@ -882,6 +927,7 @@ class HypeFrameViewModel(application: Application) : AndroidViewModel(applicatio
                         put("duration_frames", durFrames)
                     }
                     runCatching { engine.mutateProjectTimeline(pid, "add_shape", accentPayload.toString()) }
+                    patchLastLayer(y = 0.80, x = textX, w = textW * 0.6, h = 0.012)
 
                     cursorFrame += durFrames
                 }
@@ -898,6 +944,120 @@ class HypeFrameViewModel(application: Application) : AndroidViewModel(applicatio
                         chatMessages = chat,
                         bannerMessage = "Proyek Presenter ($totalSec dtk • ${enabled.size} bagian) siap di Editor!"
                     )
+                }
+            }.onFailure { err ->
+                _state.update { it.copy(busyMessage = null) }
+                postError(err)
+            }
+        }
+    }
+
+    /**
+     * Real file importer for Home's `Impor file` button:
+     * - Videos -> automatically delegates to direct `Bedah video` analysis
+     * - Images / Audio -> copies locally and adds directly onto a new timeline project
+     * - Markdown / TXT / JSON -> reads content into a new project + opens AI Assistant ready to animate
+     */
+    fun importPickedFile(uri: Uri) {
+        val app = getApplication<Application>()
+        val mime = app.contentResolver.getType(uri).orEmpty().lowercase()
+        val displayName = resolveDisplayName(app, uri) ?: "Proyek Impor"
+        if (mime.startsWith("video/") || displayName.endsWith(".mp4", true) || displayName.endsWith(".mov", true) || displayName.endsWith(".webm", true)) {
+            imitatePickedVideoDirectly(uri)
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            _state.update { it.copy(busyMessage = "Mengimpor $displayName...") }
+            runCatching {
+                val baseName = displayName.substringBeforeLast('.').take(40).ifBlank { "Proyek Impor" }
+                val importDir = File(app.filesDir, "imports").apply { mkdirs() }
+                val safeExt = displayName.substringAfterLast('.', "bin").take(8)
+                val dest = File(importDir, "imp_${UUID.randomUUID().toString().take(8)}.$safeExt")
+                app.contentResolver.openInputStream(uri)?.use { inp ->
+                    FileOutputStream(dest).use { out -> inp.copyTo(out) }
+                } ?: throw IllegalStateException("Tidak bisa membaca berkas yang dipilih.")
+
+                when {
+                    mime.startsWith("image/") || safeExt.lowercase() in listOf("jpg", "jpeg", "png", "webp") -> {
+                        val projStr = engine.createProject(baseName, "9:16", 30u, 15u, true)
+                        val pid = JSONObject(projStr).getString("id")
+                        engine.mutateProjectTimeline(
+                            pid,
+                            "add_media",
+                            JSONObject().apply {
+                                put("kind", "image")
+                                put("name", baseName)
+                                put("path", dest.absolutePath)
+                                put("from_frame", 0)
+                                put("duration_frames", 450)
+                                put("source", "import")
+                            }.toString()
+                        )
+                        val proj = JSONObject(engine.getProjectJson(pid))
+                        _state.update {
+                            it.copy(
+                                busyMessage = null,
+                                projects = engine.listProjects(),
+                                activeProjectJson = proj,
+                                currentFrame = 0,
+                                bannerMessage = "Gambar '$displayName' berhasil diimpor ke Editor."
+                            )
+                        }
+                    }
+                    mime.startsWith("audio/") || safeExt.lowercase() in listOf("mp3", "wav", "m4a", "ogg") -> {
+                        val projStr = engine.createProject(baseName, "9:16", 30u, 20u, true)
+                        val pid = JSONObject(projStr).getString("id")
+                        engine.mutateProjectTimeline(
+                            pid,
+                            "add_media",
+                            JSONObject().apply {
+                                put("kind", "audio")
+                                put("name", baseName)
+                                put("path", dest.absolutePath)
+                                put("from_frame", 0)
+                                put("duration_frames", 600)
+                                put("source", "import")
+                            }.toString()
+                        )
+                        val proj = JSONObject(engine.getProjectJson(pid))
+                        _state.update {
+                            it.copy(
+                                busyMessage = null,
+                                projects = engine.listProjects(),
+                                activeProjectJson = proj,
+                                currentFrame = 0,
+                                bannerMessage = "Audio '$displayName' berhasil diimpor ke Timeline."
+                            )
+                        }
+                    }
+                    else -> {
+                        val snippet = runCatching { dest.readText().take(2500) }.getOrDefault("")
+                        val projStr = engine.createProject(baseName, "9:16", 30u, 15u, true)
+                        val pid = JSONObject(projStr).getString("id")
+                        if (snippet.isNotBlank()) {
+                            engine.mutateProjectTimeline(
+                                pid,
+                                "add_text",
+                                JSONObject().apply {
+                                    put("text", snippet.lines().firstOrNull { it.isNotBlank() }?.take(60) ?: baseName)
+                                    put("from_frame", 0)
+                                    put("duration_frames", 180)
+                                    put("color", "#FFFFFF")
+                                    put("font_size", 48.0)
+                                }.toString()
+                            )
+                        }
+                        val proj = JSONObject(engine.getProjectJson(pid))
+                        _state.update {
+                            it.copy(
+                                busyMessage = null,
+                                projects = engine.listProjects(),
+                                activeProjectJson = proj,
+                                currentFrame = 0,
+                                bannerMessage = "Berkas '$displayName' berhasil diimpor."
+                            )
+                        }
+                    }
                 }
             }.onFailure { err ->
                 _state.update { it.copy(busyMessage = null) }

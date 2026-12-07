@@ -1,14 +1,18 @@
 package com.codereel.app.platform
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
+import android.media.MediaMetadataRetriever
 import android.media.MediaMuxer
 import android.os.Build
 import kotlinx.coroutines.Dispatchers
@@ -76,6 +80,7 @@ class HardwareVideoEncoder(private val context: Context) {
 
             val bufferInfo = MediaCodec.BufferInfo()
             val frameDurationUs = 1_000_000L / fps
+            var emittedFrames = 0L
 
             fun drain(endOfStream: Boolean) {
                 if (endOfStream) encoder.signalEndOfInputStream()
@@ -96,6 +101,9 @@ class HardwareVideoEncoder(private val context: Context) {
                             val encoded = encoder.getOutputBuffer(outIdx)
                             if (encoded != null && bufferInfo.size > 0 && muxerStarted) {
                                 if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
+                                    // Deterministic FPS presentation timestamp so a 10s render always plays for 10.0s!
+                                    bufferInfo.presentationTimeUs = emittedFrames * frameDurationUs
+                                    emittedFrames++
                                     encoded.position(bufferInfo.offset)
                                     encoded.limit(bufferInfo.offset + bufferInfo.size)
                                     muxer.writeSampleData(trackIndex, encoded, bufferInfo)
@@ -109,26 +117,31 @@ class HardwareVideoEncoder(private val context: Context) {
             }
 
             val bgColor = parseColorSafe(bgHex, Color.parseColor("#14122B"))
+            val mediaBitmaps = preloadLayerBitmaps(layers, width, height)
 
-            for (frame in 0 until totalFrames) {
-                val canvas = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    inputSurface.lockHardwareCanvas()
-                } else {
-                    inputSurface.lockCanvas(null)
+            try {
+                for (frame in 0 until totalFrames) {
+                    val canvas = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                        inputSurface.lockHardwareCanvas()
+                    } else {
+                        inputSurface.lockCanvas(null)
+                    }
+                    try {
+                        drawFrameToCanvas(canvas, width, height, bgColor, layers, mediaBitmaps, frame, totalFrames)
+                    } finally {
+                        inputSurface.unlockCanvasAndPost(canvas)
+                    }
+                    drain(false)
+                    if (frame % max(1, totalFrames / 40) == 0 || frame == totalFrames - 1) {
+                        onProgress((frame + 1).toFloat() / totalFrames.toFloat())
+                    }
                 }
-                try {
-                    drawFrameToCanvas(canvas, width, height, bgColor, layers, frame, totalFrames)
-                } finally {
-                    inputSurface.unlockCanvasAndPost(canvas)
-                }
-                drain(false)
-                if (frame % max(1, totalFrames / 40) == 0 || frame == totalFrames - 1) {
-                    onProgress((frame + 1).toFloat() / totalFrames.toFloat())
-                }
+
+                drain(true)
+            } finally {
+                mediaBitmaps.values.forEach { runCatching { it.recycle() } }
+                inputSurface.release()
             }
-
-            drain(true)
-            inputSurface.release()
         } finally {
             runCatching { encoder.stop() }
             runCatching { encoder.release() }
@@ -145,12 +158,48 @@ class HardwareVideoEncoder(private val context: Context) {
         )
     }
 
+    private fun preloadLayerBitmaps(layers: JSONArray, maxW: Int, maxH: Int): Map<String, Bitmap> {
+        val out = mutableMapOf<String, Bitmap>()
+        for (i in 0 until layers.length()) {
+            val layer = layers.getJSONObject(i)
+            val kind = layer.optString("kind")
+            if (kind != "image" && kind != "video") continue
+            val path = layer.optString("source_path")
+            if (path.isBlank() || path.startsWith("http")) continue
+            val f = File(path)
+            if (!f.isFile) continue
+            val bmp = runCatching {
+                if (kind == "video") {
+                    val mmr = MediaMetadataRetriever()
+                    try {
+                        mmr.setDataSource(path)
+                        mmr.getFrameAtTime(500_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    } finally {
+                        runCatching { mmr.release() }
+                    }
+                } else {
+                    val opts = BitmapFactory.Options().apply { inSampleSize = 1 }
+                    BitmapFactory.decodeFile(path, opts)
+                }
+            }.getOrNull() ?: continue
+            val scale = minOf(maxW.toFloat() / max(1, bmp.width), maxH.toFloat() / max(1, bmp.height), 1f)
+            val scaled = if (scale < 1f) {
+                val sb = Bitmap.createScaledBitmap(bmp, max(1, (bmp.width * scale).toInt()), max(1, (bmp.height * scale).toInt()), true)
+                if (sb !== bmp) bmp.recycle()
+                sb
+            } else bmp
+            out[layer.optString("id")] = scaled
+        }
+        return out
+    }
+
     private fun drawFrameToCanvas(
         canvas: Canvas,
         w: Int,
         h: Int,
         bgColor: Int,
         layers: JSONArray,
+        mediaBitmaps: Map<String, Bitmap>,
         frame: Int,
         totalFrames: Int
     ) {
@@ -201,31 +250,52 @@ class HardwareVideoEncoder(private val context: Context) {
                         val fontSize = (ts?.optDouble("font_size", 52.0) ?: 52.0).toFloat() * (w / 1080f)
                         val color = parseColorSafe(ts?.optString("color", "#FFFFFF") ?: "#FFFFFF", Color.WHITE)
                         val bg = ts?.optString("background_color", "")
-                        val animOffsetY = (1f - min(1f, progress * 5f)) * 28f
+                        val animOffsetY = (1f - min(1f, progress * 5f)) * 24f
 
-                        paint.textSize = fontSize.coerceIn(18f, 180f)
+                        paint.textSize = fontSize.coerceIn(18f, 160f)
                         paint.typeface = Typeface.DEFAULT_BOLD
                         paint.textAlign = Paint.Align.CENTER
 
+                        val lines = text.split('\n').filter { it.isNotBlank() }.ifEmpty { listOf(text) }
+                        val lineH = paint.textSize * 1.28f
+                        val totalTextH = lines.size * lineH
+                        val maxLineW = lines.maxOfOrNull { paint.measureText(it) } ?: 0f
+
                         if (!bg.isNullOrBlank() && bg != "null") {
-                            val textW = paint.measureText(text) + 48f
-                            val textH = fontSize * 1.6f
+                            val boxW = maxLineW + 48f
+                            val boxH = totalTextH + 28f
                             paint.color = parseColorSafe(bg, Color.parseColor("#FFC83D"))
                             paint.alpha = alpha
                             canvas.drawRoundRect(
-                                RectF(-textW / 2f, -textH / 2f + animOffsetY, textW / 2f, textH / 2f + animOffsetY),
+                                RectF(-boxW / 2f, -boxH / 2f + animOffsetY, boxW / 2f, boxH / 2f + animOffsetY),
                                 18f, 18f, paint
                             )
                         }
 
                         paint.color = color
                         paint.alpha = alpha
-                        canvas.drawText(text, 0f, fontSize * 0.35f + animOffsetY, paint)
+                        val startY = -totalTextH / 2f + paint.textSize * 0.9f + animOffsetY
+                        lines.forEachIndexed { idx, line ->
+                            canvas.drawText(line, 0f, startY + idx * lineH, paint)
+                        }
+                    }
+                }
+                "image", "video" -> {
+                    val bmp = mediaBitmaps[layer.optString("id")]
+                    val dst = RectF(-lw / 2f, -lh / 2f, lw / 2f, lh / 2f)
+                    if (bmp != null && !bmp.isRecycled) {
+                        paint.alpha = alpha
+                        canvas.drawBitmap(bmp, Rect(0, 0, bmp.width, bmp.height), dst, paint)
+                    } else {
+                        paint.style = Paint.Style.FILL
+                        paint.color = Color.parseColor("#183230")
+                        paint.alpha = alpha
+                        canvas.drawRoundRect(dst, 16f, 16f, paint)
                     }
                 }
                 else -> {
                     paint.style = Paint.Style.FILL
-                    paint.color = Color.parseColor("#26224A")
+                    paint.color = Color.parseColor("#183230")
                     paint.alpha = alpha
                     canvas.drawRoundRect(RectF(-lw / 2f, -lh / 2f, lw / 2f, lh / 2f), 16f, 16f, paint)
                 }

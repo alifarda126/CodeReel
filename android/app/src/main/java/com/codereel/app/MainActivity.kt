@@ -88,7 +88,7 @@ class MainActivity : ComponentActivity() {
                 }
                 val fileImporter = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
                     if (uri != null) {
-                        vm.createProject("Proyek Impor", "9:16", 30, 15, true, null)
+                        vm.importPickedFile(uri)
                     }
                 }
 

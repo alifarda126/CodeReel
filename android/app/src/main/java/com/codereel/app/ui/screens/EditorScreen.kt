@@ -1,10 +1,22 @@
 package com.codereel.app.ui.screens
 
+import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.BiasAlignment
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextAlign
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -390,9 +402,28 @@ fun EditorScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(value = txt, onValueChange = { txt = it }, label = { Text("Teks") }, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth())
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         listOf("#FFFFFF", "#F39237", "#38BDF8", "#F43F5E", "#34D399").forEach { c ->
-                            FilterChip(selected = color == c, onClick = { color = c }, shape = RoundedCornerShape(999.dp), label = { Text(c.takeLast(4), fontSize = 11.sp) })
+                            val swCol = runCatching { Color(android.graphics.Color.parseColor(c)) }.getOrDefault(Color.White)
+                            val isSel = color == c
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(swCol)
+                                    .border(if (isSel) 3.dp else 1.dp, if (isSel) p.pineDeep else p.garis, CircleShape)
+                                    .clickable { color = c },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (isSel) {
+                                    Icon(
+                                        Icons.Rounded.Check,
+                                        contentDescription = null,
+                                        tint = if (c == "#FFFFFF") p.pineDeep else Color.White,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -762,33 +793,96 @@ private fun StageNativePreview(
                 val dur = l.optInt("duration_frames", 1)
                 if (currentFrame in from until (from + dur)) {
                     val isSel = l.optString("id") == selectedLayerId
+                    val kind = l.optString("kind")
                     val tr = l.optJSONObject("transform")
+                    val xFrac = (tr?.optDouble("x", 0.5) ?: 0.5).toFloat().coerceIn(0.08f, 0.92f)
                     val yFrac = (tr?.optDouble("y", 0.5) ?: 0.5).toFloat().coerceIn(0.08f, 0.92f)
-                    val ts = l.optJSONObject("text_style")
-                    val txtCol = runCatching { Color(android.graphics.Color.parseColor(ts?.optString("color", "#FFFFFF") ?: "#FFFFFF")) }.getOrDefault(Color.White)
-                    val bgHex = ts?.optString("background_color", "")
-                    val bgCol = if (!bgHex.isNullOrBlank() && bgHex != "null") {
-                        runCatching { Color(android.graphics.Color.parseColor(bgHex)) }.getOrNull()
-                    } else null
+                    val wFrac = (tr?.optDouble("width", 0.84) ?: 0.84).toFloat().coerceIn(0.18f, 0.96f)
+                    val hFrac = (tr?.optDouble("height", 0.24) ?: 0.24).toFloat().coerceIn(0.10f, 0.96f)
+                    val biasAlign = BiasAlignment((xFrac * 2f - 1f).coerceIn(-1f, 1f), (yFrac * 2f - 1f).coerceIn(-1f, 1f))
 
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .fillMaxHeight(yFrac * 2f)
-                            .padding(horizontal = 16.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
+                    if (kind == "image" || kind == "video") {
+                        val srcPath = l.optString("source_path")
+                        val previewBmp by produceState<ImageBitmap?>(initialValue = null, key1 = srcPath, key2 = kind) {
+                            if (srcPath.isNotBlank() && !srcPath.startsWith("http") && File(srcPath).isFile) {
+                                value = withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        val bmp = if (kind == "video") {
+                                            val mmr = MediaMetadataRetriever()
+                                            try {
+                                                mmr.setDataSource(srcPath)
+                                                mmr.getFrameAtTime(500_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                                            } finally {
+                                                runCatching { mmr.release() }
+                                            }
+                                        } else {
+                                            val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
+                                            BitmapFactory.decodeFile(srcPath, opts)
+                                        }
+                                        bmp?.asImageBitmap()
+                                    }.getOrNull()
+                                }
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .align(biasAlign)
+                                .fillMaxWidth(wFrac)
+                                .fillMaxHeight(hFrac)
+                                .clip(RoundedCornerShape(14.dp))
+                                .border(
+                                    width = if (isSel) 2.dp else 1.dp,
+                                    color = if (isSel) p.accentWarm else Color.White.copy(alpha = 0.35f),
+                                    shape = RoundedCornerShape(14.dp)
+                                )
+                                .background(Color(0xFF102423)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (previewBmp != null) {
+                                Image(
+                                    bitmap = previewBmp!!,
+                                    contentDescription = l.optString("name"),
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
+                                Text(
+                                    text = l.optString("name", kind.uppercase()),
+                                    color = Color.White.copy(alpha = 0.85f),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(8.dp)
+                                )
+                            }
+                        }
+                    } else {
+                        val ts = l.optJSONObject("text_style")
+                        val txtCol = runCatching { Color(android.graphics.Color.parseColor(ts?.optString("color", "#FFFFFF") ?: "#FFFFFF")) }.getOrDefault(Color.White)
+                        val fontSizePx = (ts?.optDouble("font_size", 44.0) ?: 44.0).toFloat()
+                        val displaySp = (fontSizePx * 0.34f).coerceIn(11f, 24f).sp
+                        val bgHex = ts?.optString("background_color", "")
+                        val bgCol = if (!bgHex.isNullOrBlank() && bgHex != "null") {
+                            runCatching { Color(android.graphics.Color.parseColor(bgHex)) }.getOrNull()
+                        } else null
+
                         Surface(
                             color = bgCol ?: Color.Transparent,
                             shape = RoundedCornerShape(10.dp),
-                            border = if (isSel) BorderStroke(2.dp, p.accentWarm) else null
+                            border = if (isSel) BorderStroke(2.dp, p.accentWarm) else null,
+                            modifier = Modifier
+                                .align(biasAlign)
+                                .fillMaxWidth(wFrac)
+                                .padding(horizontal = 8.dp)
                         ) {
                             Text(
                                 text = l.optString("text", l.optString("name", "")),
                                 color = txtCol,
                                 fontWeight = FontWeight.ExtraBold,
-                                fontSize = 18.sp,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                fontSize = displaySp,
+                                lineHeight = (displaySp.value * 1.25f).sp,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                             )
                         }
                     }

@@ -17,6 +17,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Chat
+import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -92,8 +93,8 @@ fun AiAssistantDrawer(
                 name = "Claude Code",
                 subtitle = "Pakai Claude Code dengan akun Anthropic-mu",
                 accountHint = "Unduh biner resmi Claude Code (arm64) & login langsung pakai akun Claude/Anthropic — otomatis tersambung ke MCP CodeReel.",
-                sizeLabel = "~95 MB",
-                installCta = "Pasang Claude Code • ~95 MB",
+                sizeLabel = "~390 MB",
+                installCta = "Pasang Claude Code • ~390 MB",
                 loginCta = "Mulai & Login Akun Claude",
                 icon = Icons.Rounded.Flare,
                 badgeBg = Color.White,
@@ -522,9 +523,17 @@ private fun ColumnScope.CliAgentView(
                 icon = Icons.Rounded.Key,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 8.dp),
+                    .padding(bottom = 4.dp),
                 onClick = { vm.selectAiAgent("kunci") }
             )
+            if (proot?.rootfsReady == true && state.agentInstalling == null) {
+                TextButton(
+                    onClick = { vm.resetLinuxMini() },
+                    modifier = Modifier.align(Alignment.CenterHorizontally)
+                ) {
+                    Text("Reset & Pasang Ulang Linux Mini", fontSize = 11.5.sp, color = p.pineMuted)
+                }
+            }
         }
     } else {
         // Installed CLI Agent interactive view: Launch / Direct Account Login + Live Console + Chat Input
@@ -576,9 +585,9 @@ private fun ColumnScope.CliAgentView(
                 if (!isRunningThis) {
                     HypePrimaryButton(
                         text = desc.loginCta,
-                        icon = Icons.Rounded.Login,
+                        icon = Icons.AutoMirrored.Rounded.Login,
                         modifier = Modifier.fillMaxWidth(),
-                        onClick = { vm.launchCliAgent(desc.id, null, onOpenBrowserUrl) }
+                        onClick = { vm.launchCliAgent(desc.id, null, loginMode = (desc.id == "gemini"), onOpenBrowserUrl = onOpenBrowserUrl) }
                     )
                 }
 
@@ -603,7 +612,7 @@ private fun ColumnScope.CliAgentView(
                             if (isRunningThis) {
                                 vm.sendCliAgentInput(prompt)
                             } else {
-                                vm.launchCliAgent(desc.id, prompt, onOpenBrowserUrl)
+                                vm.launchCliAgent(desc.id, prompt, onOpenBrowserUrl = onOpenBrowserUrl)
                             }
                         }
                     )
@@ -658,7 +667,7 @@ private fun ColumnScope.CliAgentView(
                 if (isRunningThis) {
                     vm.sendCliAgentInput(txt)
                 } else {
-                    vm.launchCliAgent(desc.id, txt, onOpenBrowserUrl)
+                    vm.launchCliAgent(desc.id, txt, onOpenBrowserUrl = onOpenBrowserUrl)
                 }
             }
         }
